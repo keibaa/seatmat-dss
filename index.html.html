@@ -1,0 +1,2628 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SeatMat DSS 3D — Automotive Seat Material Decision Support System</title>
+
+  <!-- Fonts & Icons -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css" />
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+          colors: {
+            ivory: '#F8F7F4',
+            espresso: '#1E1B18',
+            cognac: '#9C4A1A',
+            steel: '#2E5266',
+            sage: '#2D6A4F',
+            gold: '#D49A3A',
+            warmborder: '#E5E0D8',
+            warmgray: '#665E57'
+          }
+        }
+      }
+    };
+  </script>
+
+  <!-- Chart.js, Three.js r128 + OrbitControls, QRCode.js -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+  <style>
+    body {
+      background-color: #F8F7F4;
+      color: #1E1B18;
+      font-family: 'Inter', system-ui, sans-serif;
+    }
+    input[type="range"] {
+      accent-color: #9C4A1A;
+      cursor: pointer;
+    }
+    .canvas-3d-wrap {
+      width: 100%;
+      height: 390px;
+      border-radius: 1rem;
+      overflow: hidden;
+      background: radial-gradient(circle at 50% 35%, #ffffff 0%, #efece6 100%);
+      position: relative;
+    }
+    .canvas-3d-wrap canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    .canvas-3d-wrap canvas:active {
+      cursor: grabbing;
+    }
+    /* Dual-Audience Mode Visibility */
+    body.mode-engineer .buyer-only { display: none !important; }
+    body.mode-buyer .engineer-only { display: none !important; }
+
+    /* 3D Flip Cards */
+    .flip-card {
+      perspective: 1100px;
+      min-height: 230px;
+    }
+    .flip-card-inner {
+      position: relative;
+      width: 100%;
+      height: 100%;
+      min-height: 230px;
+      transition: transform 0.55s cubic-bezier(0.22, 1, 0.36, 1);
+      transform-style: preserve-3d;
+    }
+    .flip-card.is-flipped .flip-card-inner {
+      transform: rotateY(180deg);
+    }
+    .flip-card-face {
+      position: absolute;
+      inset: 0;
+      backface-visibility: hidden;
+      -webkit-backface-visibility: hidden;
+      border-radius: 1rem;
+    }
+    .flip-card-back {
+      transform: rotateY(180deg);
+    }
+    /* Custom scrollbar for tab bar */
+    .no-scrollbar::-webkit-scrollbar { display: none; }
+    .no-scrollbar { -ms-overflow-style: none; scrollbar-width: none; }
+
+    @media print {
+      header, nav, footer, .no-print { display: none !important; }
+      body { background: #ffffff !important; }
+    }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col mode-buyer">
+
+  <!-- ==================== HEADER ==================== -->
+  <header class="bg-espresso text-white border-b border-stone-800 sticky top-0 z-40 shadow-md">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-3 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+      <!-- Brand -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-cognac flex items-center justify-center shadow-inner shrink-0">
+          <i class="fa-solid fa-cubes text-white text-lg" aria-hidden="true"></i>
+        </div>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="font-extrabold text-lg sm:text-xl tracking-tight text-white">SeatMat DSS 3D</h1>
+            <span class="text-[11px] font-bold px-2 py-0.5 rounded-full bg-emerald-900/70 text-emerald-300 border border-emerald-700/60" data-i18n="status_pill">100% Client-Side · Zero API Keys</span>
+          </div>
+          <p class="text-xs text-stone-300" data-i18n="header_subtitle">Automotive Seat Material Decision Support System — For Car Buyers &amp; Engineers</p>
+        </div>
+      </div>
+
+      <!-- Controls: Audience Toggle, Language Toggle, Methodology, References -->
+      <div class="flex flex-wrap items-center gap-2">
+        <!-- Dual-Audience Toggle -->
+        <div class="inline-flex rounded-xl bg-stone-900 p-1 border border-stone-700" role="group" aria-label="Audience mode">
+          <button id="aud-btn-buyer" onclick="setAudienceMode('buyer')" class="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-cognac text-white transition">
+            <i class="fa-solid fa-car mr-1" aria-hidden="true"></i><span data-i18n="aud_buyer">Driver &amp; Buyer</span>
+          </button>
+          <button id="aud-btn-engineer" onclick="setAudienceMode('engineer')" class="px-2.5 py-1.5 rounded-lg text-xs font-semibold text-stone-300 hover:text-white transition">
+            <i class="fa-solid fa-compass-drafting mr-1" aria-hidden="true"></i><span data-i18n="aud_engineer">Engineering</span>
+          </button>
+        </div>
+
+        <!-- Methodology Modal -->
+        <button onclick="openMethodologyModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-white transition">
+          <i class="fa-solid fa-book-open text-amber-400" aria-hidden="true"></i>
+          <span data-i18n="btn_methodology">Methodology</span>
+        </button>
+
+        <!-- References Modal -->
+        <button onclick="openReferencesModal()" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-semibold text-white transition">
+          <i class="fa-solid fa-graduation-cap text-emerald-400" aria-hidden="true"></i>
+          <span data-i18n="btn_references">References</span>
+        </button>
+
+        <!-- EN / TR Language Toggle -->
+        <button onclick="toggleLanguage()" aria-label="Toggle language" class="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 border border-stone-700 text-xs font-extrabold text-amber-300 transition">
+          <i class="fa-solid fa-globe" aria-hidden="true"></i>
+          <span id="lang-label">EN</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- Accessible 8-Tab Navigation Bar -->
+    <div class="bg-stone-900/90 border-t border-stone-800">
+      <nav role="tablist" aria-label="SeatMat DSS Modules" class="max-w-[1440px] mx-auto px-4 sm:px-6 py-2 flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+        <button onclick="switchTab('dss')" onkeydown="handleTabKey(event, 0)" id="tab-btn-dss" role="tab" aria-selected="true" aria-controls="panel-dss" tabindex="0" class="tab-btn px-3 py-2 rounded-lg text-xs font-bold bg-cognac text-white whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-cube" aria-hidden="true"></i><span data-i18n="tab_1">1. 3D Seat Configurator</span>
+        </button>
+        <button onclick="switchTab('lca')" onkeydown="handleTabKey(event, 1)" id="tab-btn-lca" role="tab" aria-selected="false" aria-controls="panel-lca" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-leaf" aria-hidden="true"></i><span data-i18n="tab_2">2. LCA &amp; Modified Tara</span>
+        </button>
+        <button onclick="switchTab('vision')" onkeydown="handleTabKey(event, 2)" id="tab-btn-vision" role="tab" aria-selected="false" aria-controls="panel-vision" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-microscope" aria-hidden="true"></i><span data-i18n="tab_3">3. Surface Screening (Demo)</span>
+        </button>
+        <button onclick="switchTab('comfort')" onkeydown="handleTabKey(event, 3)" id="tab-btn-comfort" role="tab" aria-selected="false" aria-controls="panel-comfort" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-hand-sparkles" aria-hidden="true"></i><span data-i18n="tab_4">4. Tactile Comfort</span>
+        </button>
+        <button onclick="switchTab('dpp')" onkeydown="handleTabKey(event, 4)" id="tab-btn-dpp" role="tab" aria-selected="false" aria-controls="panel-dpp" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-qrcode" aria-hidden="true"></i><span data-i18n="tab_5">5. QR Passport</span>
+        </button>
+        <button onclick="switchTab('advisor')" onkeydown="handleTabKey(event, 5)" id="tab-btn-advisor" role="tab" aria-selected="false" aria-controls="panel-advisor" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-book-bookmark" aria-hidden="true"></i><span data-i18n="tab_6">6. Rule-Based Advisor</span>
+        </button>
+        <button onclick="switchTab('micro')" onkeydown="handleTabKey(event, 6)" id="tab-btn-micro" role="tab" aria-selected="false" aria-controls="panel-micro" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-layer-group" aria-hidden="true"></i><span data-i18n="tab_7">7. 3D Micro-Structure &amp; Myths</span>
+        </button>
+        <button onclick="switchTab('refs')" onkeydown="handleTabKey(event, 7)" id="tab-btn-refs" role="tab" aria-selected="false" aria-controls="panel-refs" tabindex="-1" class="tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5">
+          <i class="fa-solid fa-graduation-cap" aria-hidden="true"></i><span data-i18n="tab_8">8. References (13)</span>
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <!-- ==================== MAIN CONTENT ==================== -->
+  <main class="flex-1 max-w-[1440px] w-full mx-auto px-4 sm:px-6 py-6 space-y-6">
+
+    <!-- ================================================================== -->
+    <!-- TAB 1: 3D SEAT CONFIGURATOR & 0->10 YEAR AGING SIMULATOR           -->
+    <!-- ================================================================== -->
+    <section id="panel-dss" role="tabpanel" aria-labelledby="tab-btn-dss" class="tab-panel space-y-5">
+      <!-- Buyer Plain-Language Banner -->
+      <div class="buyer-only p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-cognac/15 text-cognac flex items-center justify-center shrink-0 mt-0.5">
+          <i class="fa-solid fa-circle-info" aria-hidden="true"></i>
+        </div>
+        <div class="text-sm text-espresso">
+          <strong class="text-cognac" data-i18n="b1_title">What This Means for You:</strong>
+          <span data-i18n="b1_body">You don't have to choose "all-leather" or "all-plastic." Slide what matters most to you (coolness, durability, low carbon, recyclability) and watch the 3D car seat assign the smartest hybrid material to each zone. Then drag the <strong>0 → 10 Year</strong> bar to see how each surface ages.</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- LEFT PANEL (4 cols): Presets, Priority Sliders, Gates -->
+        <div class="lg:col-span-4 space-y-4">
+          <!-- Segment Presets -->
+          <div class="bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-warmgray" data-i18n="dss_presets_lbl">Segment Presets</div>
+            <div class="grid grid-cols-2 gap-2">
+              <button onclick="applySegmentPreset('hybrid')" id="preset-hybrid" class="preset-btn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-left transition">
+                <div class="text-xs font-bold text-espresso" data-i18n="p_hybrid">Balanced Hybrid</div>
+                <div class="text-[11px] text-cognac font-semibold" data-i18n="p_hybrid_s">Recommended</div>
+              </button>
+              <button onclick="applySegmentPreset('premium')" id="preset-premium" class="preset-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-xs font-bold text-espresso" data-i18n="p_prem">Premium / Long-Life</div>
+                <div class="text-[11px] text-warmgray" data-i18n="p_prem_s">Max Comfort &amp; Tear</div>
+              </button>
+              <button onclick="applySegmentPreset('ev')" id="preset-ev" class="preset-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-xs font-bold text-espresso" data-i18n="p_ev">EV / Vegan Focus</div>
+                <div class="text-[11px] text-warmgray" data-i18n="p_ev_s">Low CO₂e &amp; Circular</div>
+              </button>
+              <button onclick="applySegmentPreset('fleet')" id="preset-fleet" class="preset-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-xs font-bold text-espresso" data-i18n="p_fleet">Economy / Fleet</div>
+                <div class="text-[11px] text-warmgray" data-i18n="p_fleet_s">Engineered Wear</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- 4 Priority Sliders -->
+          <div class="bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-3.5">
+            <div class="text-xs font-bold uppercase tracking-wider text-warmgray" data-i18n="dss_weights_lbl">Priority Weights (0–100)</div>
+
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <label for="w-comfort" data-i18n="w_comfort">1. Breathability &amp; Comfort (ISO 14268)</label>
+                <span id="val-comfort" class="font-extrabold text-cognac">80</span>
+              </div>
+              <input type="range" id="w-comfort" min="0" max="100" value="80" oninput="updateDSS()" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <label for="w-mech" data-i18n="w_mech">2. Mechanical Durability (ISO 3376/3377)</label>
+                <span id="val-mech" class="font-extrabold text-steel">85</span>
+              </div>
+              <input type="range" id="w-mech" min="0" max="100" value="85" oninput="updateDSS()" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <label for="w-co2" data-i18n="w_co2">3. Low Upstream CO₂e (PEFCR / BMW)</label>
+                <span id="val-co2" class="font-extrabold text-sage">75</span>
+              </div>
+              <input type="range" id="w-co2" min="0" max="100" value="75" oninput="updateDSS()" class="w-full" />
+            </div>
+
+            <div>
+              <div class="flex justify-between text-xs font-semibold mb-1">
+                <label for="w-rec" data-i18n="w_rec">4. End-of-Life Recyclability (Sousa 2026)</label>
+                <span id="val-rec" class="font-extrabold text-amber-700">70</span>
+              </div>
+              <input type="range" id="w-rec" min="0" max="100" value="70" oninput="updateDSS()" class="w-full" />
+            </div>
+          </div>
+
+          <!-- Engineering Process Gates -->
+          <div class="bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-wider text-warmgray" data-i18n="dss_gates_lbl">Engineering Process Gates</div>
+            <label class="flex items-start gap-2.5 text-xs cursor-pointer">
+              <input type="checkbox" id="gate-tara" checked onchange="updateDSS()" class="mt-0.5 accent-sage w-4 h-4" />
+              <span><strong class="text-sage" data-i18n="g_tara">Modified Tara Tanning</strong> <span class="text-warmgray" data-i18n="g_tara_s">(−15–21.5% COD, chrome-free leather bonus)</span></span>
+            </label>
+            <label class="flex items-start gap-2.5 text-xs cursor-pointer">
+              <input type="checkbox" id="gate-qa" checked onchange="updateDSS()" class="mt-0.5 accent-steel w-4 h-4" />
+              <span><strong class="text-steel" data-i18n="g_qa">Mandatory Quality Gates</strong> <span class="text-warmgray" data-i18n="g_qa_s">(Hydrolysis, crocking &amp; separable PU layers)</span></span>
+            </label>
+            <label class="flex items-start gap-2.5 text-xs cursor-pointer">
+              <input type="checkbox" id="gate-flex" checked onchange="updateDSS()" class="mt-0.5 accent-cognac w-4 h-4" />
+              <span><strong class="text-cognac" data-i18n="g_flex">Enforce 30,000 Flex-Cycle Safety Gate</strong> <span class="text-warmgray" data-i18n="g_flex_s">(Auto-excludes Desserto from Center Cushion)</span></span>
+            </label>
+          </div>
+        </div>
+
+        <!-- CENTER/RIGHT PANEL (8 cols): 3D Seat, Aging Sim, Zone Readout & ISO Chart -->
+        <div class="lg:col-span-8 space-y-4">
+          <div class="bg-white rounded-2xl border border-warmborder p-4 sm:p-5 shadow-sm space-y-4">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 class="font-extrabold text-base sm:text-lg text-espresso flex items-center gap-2">
+                  <i class="fa-solid fa-cube text-cognac" aria-hidden="true"></i>
+                  <span data-i18n="seat3d_title">Sculpted 3D Interactive Automotive Seat</span>
+                </h2>
+                <p class="text-xs text-warmgray" data-i18n="seat3d_sub">Drag to rotate 360° · Scroll to zoom · Click any seat zone or use buttons below</p>
+              </div>
+              <div class="flex items-center gap-1.5">
+                <button onclick="setSeatCamera('front')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Front</button>
+                <button onclick="setSeatCamera('side')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Side</button>
+                <button onclick="setSeatCamera('rear')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Rear</button>
+                <button onclick="toggleSeatAutoRotate()" id="btn-seat-rot" class="px-2.5 py-1.5 rounded-lg bg-espresso text-white text-xs font-semibold" title="Toggle Auto-Rotate"><i class="fa-solid fa-rotate"></i></button>
+              </div>
+            </div>
+
+            <!-- Three.js Canvas -->
+            <div class="relative">
+              <div id="seat-3d-container" class="canvas-3d-wrap border border-warmborder" aria-label="Interactive 3D automotive bucket seat"></div>
+              <div id="hover-zone-pill" class="absolute bottom-3 left-3 px-3.5 py-1.5 rounded-full bg-white/95 backdrop-blur border border-warmborder shadow-sm text-xs font-bold text-espresso flex items-center gap-2 pointer-events-none">
+                <span id="hover-zone-dot" class="w-2.5 h-2.5 rounded-full bg-cognac"></span>
+                <span id="hover-zone-text">Center Seat Cushion → Modified Tara Leather</span>
+              </div>
+              <div class="absolute top-3 right-3 px-3 py-1 rounded-full bg-espresso/90 text-white text-xs font-bold shadow-sm pointer-events-none">
+                <i class="fa-solid fa-clock-rotate-left text-amber-400 mr-1" aria-hidden="true"></i>
+                <span id="aging-badge-text">Year 0 (Factory New)</span>
+              </div>
+            </div>
+
+            <!-- 0 -> 10 Year Service-Life Aging Time-Lapse Simulator -->
+            <div class="p-4 rounded-xl bg-ivory border border-warmborder space-y-2.5">
+              <div class="flex flex-wrap items-center justify-between gap-2">
+                <label for="aging-slider" class="text-xs sm:text-sm font-bold text-espresso flex items-center gap-2">
+                  <i class="fa-solid fa-hourglass-half text-cognac" aria-hidden="true"></i>
+                  <span data-i18n="aging_title">Service-Life Aging Simulator: 0 → 10 Years</span>
+                </label>
+                <div class="flex items-center gap-2">
+                  <span id="aging-val-label" class="text-xs font-extrabold px-2.5 py-1 rounded-lg bg-white border border-warmborder text-cognac">Year 0</span>
+                  <button onclick="toggleAgingPlay()" id="btn-aging-play" class="px-3 py-1 rounded-lg bg-cognac hover:bg-amber-800 text-white text-xs font-bold transition inline-flex items-center gap-1.5">
+                    <i class="fa-solid fa-play" aria-hidden="true"></i><span data-i18n="aging_play">Play</span>
+                  </button>
+                  <button onclick="resetAgingSim()" class="px-2.5 py-1 rounded-lg bg-white hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition" data-i18n="btn_reset">Reset</button>
+                </div>
+              </div>
+              <input type="range" id="aging-slider" min="0" max="10" step="0.5" value="0" oninput="updateAgingSim()" class="w-full" />
+              <div class="flex justify-between text-[11px] text-warmgray">
+                <span data-i18n="aging_y0">Year 0 (New)</span>
+                <span data-i18n="aging_y3">Year 3–4 (30k Flex Gate)</span>
+                <span data-i18n="aging_y7">Year 7 (Hydrolysis Risk)</span>
+                <span data-i18n="aging_y10">Year 10 (Long-Life)</span>
+              </div>
+              <!-- Live Per-Zone Aging Status Readout Bar -->
+              <div id="aging-per-zone-bar" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[11px]"></div>
+              <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <div id="aging-summary-banner" class="flex-1 p-2.5 rounded-xl bg-white border border-warmborder text-xs text-espresso"></div>
+                <button onclick="toggleQualityGateFromAging()" id="btn-aging-qa-tip" class="px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-cognac text-[11px] font-bold transition whitespace-nowrap">
+                  <i class="fa-solid fa-flask-vial mr-1" aria-hidden="true"></i><span data-i18n="aging_qa_tip">Test Quality Gates OFF (Hydrolysis)</span>
+                </button>
+              </div>
+            </div>
+
+            <!-- 4 Keyboard-Accessible Zone Buttons -->
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2" role="group" aria-label="Seat Zones">
+              <button onclick="selectSeatZone('cushion')" id="zbtn-cushion" class="zbtn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-left transition">
+                <div class="text-[11px] font-bold text-warmgray" data-i18n="z_cushion">1. Center Cushion</div>
+                <div id="zmat-cushion" class="text-xs font-extrabold text-espresso truncate mt-0.5">—</div>
+              </button>
+              <button onclick="selectSeatZone('bolsters')" id="zbtn-bolsters" class="zbtn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-[11px] font-bold text-warmgray" data-i18n="z_bolsters">2. Side Bolsters</div>
+                <div id="zmat-bolsters" class="text-xs font-extrabold text-espresso truncate mt-0.5">—</div>
+              </button>
+              <button onclick="selectSeatZone('headrest')" id="zbtn-headrest" class="zbtn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-[11px] font-bold text-warmgray" data-i18n="z_headrest">3. Headrest / EV</div>
+                <div id="zmat-headrest" class="text-xs font-extrabold text-espresso truncate mt-0.5">—</div>
+              </button>
+              <button onclick="selectSeatZone('rear')" id="zbtn-rear" class="zbtn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition">
+                <div class="text-[11px] font-bold text-warmgray" data-i18n="z_rear">4. Rear / Trim</div>
+                <div id="zmat-rear" class="text-xs font-extrabold text-espresso truncate mt-0.5">—</div>
+              </button>
+            </div>
+          </div>
+
+          <!-- Zone Ranking & ISO Benchmark Chart -->
+          <div class="grid grid-cols-1 md:grid-cols-12 gap-4">
+            <div class="md:col-span-6 bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <h3 id="zone-rank-title" class="font-bold text-sm text-espresso">Uncapped MCDA Zone Ranking</h3>
+                <button onclick="printOEMSpec()" class="px-2.5 py-1 rounded-lg bg-espresso hover:bg-stone-800 text-white text-xs font-semibold inline-flex items-center gap-1.5">
+                  <i class="fa-solid fa-print" aria-hidden="true"></i><span data-i18n="btn_print_spec">Print OEM Spec</span>
+                </button>
+              </div>
+              <div id="zone-ranking-list" class="space-y-2"></div>
+            </div>
+
+            <div class="md:col-span-6 bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-2">
+              <h3 class="font-bold text-sm text-espresso" data-i18n="iso_chart_title">Normalized ISO Benchmark (Meyer 2021 / Sudha 2009)</h3>
+              <div class="h-52">
+                <canvas id="iso-benchmark-chart" aria-label="ISO mechanical and breathability benchmark chart"></canvas>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 2: LCA & MODIFIED TARA SIMULATOR (UPGRADED FROM BU IYI 2)      -->
+    <!-- ================================================================== -->
+    <section id="panel-lca" role="tabpanel" aria-labelledby="tab-btn-lca" class="tab-panel hidden space-y-5">
+      <div class="buyer-only p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-sage/15 text-sage flex items-center justify-center shrink-0 mt-0.5">
+          <i class="fa-solid fa-leaf" aria-hidden="true"></i>
+        </div>
+        <div class="text-sm text-espresso">
+          <strong class="text-sage" data-i18n="b2_title">Why Does Leather Score High on Carbon?</strong>
+          <span data-i18n="b2_body">Even at Brugnoli et al. (2025)'s revised <strong>1.82% hide economic allocation</strong> (vs. 3.50% EU PEFCR default), upstream cattle farming creates ~68.4% of leather's carbon score (15.03 of 22.0 kg CO₂e/kg) before tanning starts. Slide to 0% to see tannery-only impact, then toggle <strong>Modified Tara</strong> on the right to see −15% to −21.5% wastewater COD reduction vs. conventional glutaraldehyde.</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <!-- Left Card: Brugnoli 2025 -->
+        <div class="bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-amber-100 text-cognac">Brugnoli et al. (2025) · 230-Study Baseline</span>
+            <span class="text-xs font-mono text-warmgray">1.82% Baseline vs. 3.50% PEFCR</span>
+          </div>
+          <div>
+            <h2 class="font-extrabold text-lg text-espresso flex items-center gap-2">
+              <i class="fa-solid fa-earth-europe text-cognac" aria-hidden="true"></i>
+              <span data-i18n="lca_left_title">Hide Economic Allocation &amp; Decarbonization Simulator</span>
+            </h2>
+            <p class="text-xs text-warmgray mt-1" data-i18n="lca_left_sub">Adjust hide economic allocation (0–10%) and toggle Scenarios B &amp; C to see live GWP impact.</p>
+          </div>
+
+          <div class="p-4 rounded-xl bg-ivory border border-warmborder space-y-2.5">
+            <div class="flex justify-between items-center text-xs font-bold">
+              <label for="alloc-slider" data-i18n="lca_alloc_lbl">Hide Economic Allocation Ratio (%)</label>
+              <span id="alloc-val" class="font-mono text-base font-extrabold text-cognac">1.82%</span>
+            </div>
+            <input type="range" id="alloc-slider" min="0" max="10" step="0.02" value="1.82" oninput="updateLCACharts()" class="w-full" />
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="setAllocPreset(0)" class="px-2 py-1 rounded-lg bg-white border border-warmborder text-[11px] font-semibold hover:bg-stone-200 transition">0% (Zero-Alloc)</button>
+              <button onclick="setAllocPreset(0.82)" class="px-2 py-1 rounded-lg bg-white border border-warmborder text-[11px] font-semibold hover:bg-stone-200 transition">0.82% (Scen. A2: −37.3%)</button>
+              <button onclick="setAllocPreset(1.82)" class="px-2 py-1 rounded-lg bg-amber-100 border border-amber-300 text-cognac text-[11px] font-bold transition">1.82% (Brugnoli Baseline)</button>
+              <button onclick="setAllocPreset(2.82)" class="px-2 py-1 rounded-lg bg-white border border-warmborder text-[11px] font-semibold hover:bg-stone-200 transition">2.82% (Scen. A1: +37.3%)</button>
+              <button onclick="setAllocPreset(3.50)" class="px-2 py-1 rounded-lg bg-white border border-warmborder text-[11px] font-semibold hover:bg-stone-200 transition">3.50% (EU PEFCR Default)</button>
+            </div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 pt-1 text-xs">
+              <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-warmborder cursor-pointer">
+                <input type="checkbox" id="scen-b" onchange="updateLCACharts()" class="accent-sage w-4 h-4" />
+                <span><strong>Scenario B:</strong> 100% Renewables (−3.43% GWP)</span>
+              </label>
+              <label class="flex items-center gap-2 p-2 rounded-lg bg-white border border-warmborder cursor-pointer">
+                <input type="checkbox" id="scen-c" onchange="updateLCACharts()" class="accent-sage w-4 h-4" />
+                <span><strong>Scenario C:</strong> −30% Chemicals (−6.37% GWP)</span>
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Cradle-to-Gate GWP</div>
+              <div id="kpi-leather-co2" class="text-xl font-mono font-extrabold text-cognac mt-0.5">22.0</div>
+              <div class="text-[10px] text-warmgray">kg CO₂e / kg leather</div>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Upstream Farm Share</div>
+              <div id="kpi-raw-share" class="text-xl font-mono font-extrabold text-espresso mt-0.5">68.4%</div>
+              <div id="kpi-farm-kg" class="text-[10px] text-warmgray">15.03 kg CO₂e/kg</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50 border border-emerald-200">
+              <div class="text-[11px] text-sage font-semibold">BMW Vegan Ref.</div>
+              <div class="text-xl font-mono font-extrabold text-sage mt-0.5">−85%</div>
+              <div class="text-[10px] text-sage font-semibold">Steering wheel only</div>
+            </div>
+          </div>
+
+          <div class="h-56">
+            <canvas id="lca-bar-chart" aria-label="Leather GWP breakdown vs synthetic reference"></canvas>
+          </div>
+        </div>
+
+        <!-- Right Card: Ollé 2016 Modified Tara -->
+        <div class="bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <span class="text-xs font-bold px-2.5 py-1 rounded-full bg-emerald-100 text-sage">Ollé et al. (2016) · JALCA 111</span>
+            <span class="text-xs font-mono text-warmgray">Tables V, VII &amp; VIII</span>
+          </div>
+          <div>
+            <h2 class="font-extrabold text-lg text-espresso flex items-center gap-2">
+              <i class="fa-solid fa-seedling text-sage" aria-hidden="true"></i>
+              <span data-i18n="lca_right_title">Tannery Wastewater: Glutaraldehyde (Wet-White) vs. Modified Tara</span>
+            </h2>
+            <p class="text-xs text-warmgray mt-1" data-i18n="lca_right_sub">Plant-derived Modified Tara (40–50 µm) compared directly against conventional glutaraldehyde pre-tanning.</p>
+          </div>
+
+          <div class="grid grid-cols-2 gap-2 p-1 rounded-xl bg-ivory border border-warmborder">
+            <button id="btn-tara-conv" onclick="setTaraMode('conv')" class="py-2 px-3 rounded-lg text-xs font-semibold text-espresso transition">
+              <i class="fa-solid fa-flask mr-1" aria-hidden="true"></i>Conventional Glutaraldehyde (Wet-White)
+            </button>
+            <button id="btn-tara-mod" onclick="setTaraMode('tara')" class="py-2 px-3 rounded-lg text-xs font-bold bg-sage text-white shadow-sm transition">
+              <i class="fa-solid fa-seedling mr-1" aria-hidden="true"></i>Modified Tara (40–50 µm Plant)
+            </button>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2.5 text-center">
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Pre-Tanning COD</div>
+              <div id="kpi-pre-cod" class="text-lg font-mono font-extrabold text-espresso mt-0.5">25,560</div>
+              <span id="badge-pre-cod" class="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-sage">−21.5% COD</span>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Retanning COD</div>
+              <div id="kpi-ret-cod" class="text-lg font-mono font-extrabold text-espresso mt-0.5">29,852</div>
+              <span id="badge-ret-cod" class="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-sage">−15.0% COD</span>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Suspended Solids</div>
+              <div id="kpi-ss" class="text-lg font-mono font-extrabold text-sage mt-0.5">−12–15%</div>
+              <span class="inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-sage">Ollé (2016)</span>
+            </div>
+          </div>
+
+          <div class="h-44">
+            <canvas id="tara-cod-chart" aria-label="Modified Tara wastewater COD reduction chart"></canvas>
+          </div>
+
+          <!-- Ollé Table VIII Physical Tests -->
+          <div class="overflow-x-auto rounded-xl border border-warmborder">
+            <table class="w-full text-xs text-left">
+              <thead class="bg-espresso text-white">
+                <tr>
+                  <th class="px-3 py-2">Automotive Test (Ollé Table VIII)</th>
+                  <th class="px-3 py-2">Modified Tara</th>
+                  <th class="px-3 py-2">OEM Spec</th>
+                  <th class="px-3 py-2">Status</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-warmborder bg-white">
+                <tr><td class="px-3 py-1.5 font-semibold">Tensile Strength</td><td class="px-3 py-1.5 font-mono font-bold text-sage">259.9 N</td><td class="px-3 py-1.5 font-mono text-warmgray">≥ 100 N</td><td class="px-3 py-1.5 font-bold text-sage">PASS</td></tr>
+                <tr><td class="px-3 py-1.5 font-semibold">Tear Strength</td><td class="px-3 py-1.5 font-mono font-bold text-sage">107.1 N/mm</td><td class="px-3 py-1.5 font-mono text-warmgray">≥ 40 N/mm</td><td class="px-3 py-1.5 font-bold text-sage">PASS</td></tr>
+                <tr><td class="px-3 py-1.5 font-semibold">Elongation at Break</td><td class="px-3 py-1.5 font-mono font-bold text-sage">46.7%</td><td class="px-3 py-1.5 font-mono text-warmgray">35–60%</td><td class="px-3 py-1.5 font-bold text-sage">PASS</td></tr>
+                <tr><td class="px-3 py-1.5 font-semibold">Softness</td><td class="px-3 py-1.5 font-mono font-bold text-sage">3.0 mm</td><td class="px-3 py-1.5 font-mono text-warmgray">Automotive</td><td class="px-3 py-1.5 font-bold text-sage">PASS</td></tr>
+              </tbody>
+            </table>
+          </div>
+
+          <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-espresso space-y-1.5">
+            <div><i class="fa-solid fa-circle-info text-cognac mr-1" aria-hidden="true"></i><strong class="text-cognac">COD vs. CO₂e Distinction:</strong> <span data-i18n="lca_cod_note">Wastewater COD (mg O₂/L) measures oxidizable water pollution, not greenhouse gas emissions (CO₂e).</span></div>
+            <div><i class="fa-solid fa-flask text-cognac mr-1" aria-hidden="true"></i><strong class="text-cognac">Liu et al. (2025) Scope Note:</strong> <span data-i18n="lca_liu_note">Basic Chromium Sulfate accounts for <strong>89.9% of tanning-step chemical CO₂e only</strong> (excluding upstream cattle farming, automotive leather PCF = 0.959 kg CO₂e/ft²: 0.667 chemicals + 0.269 energy).</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 3: HEURISTIC SURFACE SCREENING (CONCEPT DEMO)                  -->
+    <!-- ================================================================== -->
+    <section id="panel-vision" role="tabpanel" aria-labelledby="tab-btn-vision" class="tab-panel hidden space-y-5">
+      <div class="p-4 rounded-2xl bg-stone-100 border border-warmborder flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-steel/15 text-steel flex items-center justify-center shrink-0 mt-0.5">
+          <i class="fa-solid fa-shield-halved" aria-hidden="true"></i>
+        </div>
+        <div class="text-sm text-espresso">
+          <strong class="text-steel" data-i18n="v_honest_title">Transparent Concept Demo (Client-Side Pixel Heuristics):</strong>
+          <span data-i18n="v_honest_body">This module runs deterministic HTML5 Canvas <code>ImageData</code> pixel analysis directly in your browser—<strong>no external AI/LLM and zero hardcoded fake confidence percentages</strong>. It demonstrates how automated upholstery pre-screening flags PU hydrolysis, crocking color transfer, or intact leather grain before costly lab tests.</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Left: Demo Selector & Upload (6 cols) -->
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <h2 class="font-extrabold text-lg text-espresso" data-i18n="v_title">Select Deterministic Demo Sample or Upload Photo</h2>
+
+          <div class="grid grid-cols-3 gap-2">
+            <button onclick="loadSeededDemo('hydrolysis')" id="demo-btn-hydrolysis" class="demo-btn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-xs font-bold text-espresso transition">1. PU Hydrolysis &amp; Blooming</button>
+            <button onclick="loadSeededDemo('crocking')" id="demo-btn-crocking" class="demo-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-xs font-semibold text-espresso transition">2. Wet/Dry Crocking Transfer</button>
+            <button onclick="loadSeededDemo('leather')" id="demo-btn-leather" class="demo-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-xs font-semibold text-espresso transition">3. Natural Full-Grain Leather</button>
+          </div>
+
+          <div class="rounded-xl overflow-hidden border border-warmborder bg-stone-900 flex items-center justify-center">
+            <canvas id="vision-canvas" width="420" height="280" class="w-full h-auto max-h-72 object-contain"></canvas>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
+            <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-bold text-espresso cursor-pointer transition">
+              <i class="fa-solid fa-upload text-cognac" aria-hidden="true"></i>
+              <span data-i18n="v_upload">Upload Upholstery Photo</span>
+              <input type="file" id="vision-upload" accept="image/*" onchange="handleUserImageUpload(event)" class="hidden" />
+            </label>
+            <button onclick="runPixelScreening()" class="px-4 py-2 rounded-xl bg-cognac hover:bg-amber-800 text-white text-xs font-bold transition">
+              <i class="fa-solid fa-magnifying-glass-chart mr-1.5" aria-hidden="true"></i><span data-i18n="v_run">Re-Run Pixel Screening</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Right: Computed ImageData Metrics & Verdict (6 cols) -->
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <div class="flex items-center justify-between">
+            <h3 class="font-extrabold text-lg text-espresso" data-i18n="v_res_title">Computed ImageData Telemetry</h3>
+            <span id="vision-verdict-badge" class="px-3 py-1 rounded-full text-xs font-extrabold bg-red-100 text-red-800">REJECT</span>
+          </div>
+
+          <div class="grid grid-cols-2 gap-3">
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Edge / Crack Density</div>
+              <div id="m-edge" class="text-lg font-extrabold text-espresso mt-0.5">0.0%</div>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">White-Blooming Ratio</div>
+              <div id="m-bloom" class="text-lg font-extrabold text-espresso mt-0.5">0.0%</div>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Chromatic Stain Variance</div>
+              <div id="m-chroma" class="text-lg font-extrabold text-espresso mt-0.5">0.0</div>
+            </div>
+            <div class="p-3 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[11px] text-warmgray font-semibold">Organic Grain Index</div>
+              <div id="m-grain" class="text-lg font-extrabold text-espresso mt-0.5">0.0</div>
+            </div>
+          </div>
+
+          <div class="p-4 rounded-xl bg-ivory border border-warmborder space-y-2 text-xs sm:text-sm">
+            <div><strong class="text-espresso">Triggered Heuristic Rule:</strong> <span id="v-rule" class="font-mono text-cognac">—</span></div>
+            <div><strong class="text-espresso">Diagnostic Interpretation:</strong> <span id="v-diag" class="text-warmgray">—</span></div>
+            <div><strong class="text-espresso">Required OEM Lab Gate:</strong> <span id="v-test" class="font-semibold text-steel">—</span></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 4: TACTILE COMFORT & KES-FB PREDICTOR                          -->
+    <!-- ================================================================== -->
+    <section id="panel-comfort" role="tabpanel" aria-labelledby="tab-btn-comfort" class="tab-panel hidden space-y-5">
+      <div class="buyer-only p-4 rounded-2xl bg-amber-50 border border-amber-200 flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-cognac/15 text-cognac flex items-center justify-center shrink-0 mt-0.5">
+          <i class="fa-solid fa-hand-sparkles" aria-hidden="true"></i>
+        </div>
+        <div class="text-sm text-espresso">
+          <strong class="text-cognac" data-i18n="b4_title">How Does a Seat Feel Before You Sit On It?</strong>
+          <span data-i18n="b4_body">Lab instruments measure surface smoothness, stiffness, and breathability. Pick a preset below or move the sliders to see where the material lands on the <strong>2D Feel Map</strong> (Soft/Velvety vs. Rigid/Plastic) and its predicted comfort score.</span>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Sliders & Presets (5 cols) -->
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <h2 class="font-extrabold text-lg text-espresso" data-i18n="c_title">KES-FB Mechanical &amp; Thermal Inputs</h2>
+
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="setComfortPreset('nappa')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Full-Grain Nappa</button>
+            <button onclick="setComfortPreset('tara')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Modified Tara</button>
+            <button onclick="setComfortPreset('softpu')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Soft-Touch PU</button>
+            <button onclick="setComfortPreset('desserto')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Cactus Bio-PU</button>
+            <button onclick="setComfortPreset('heavy')" class="px-2.5 py-1.5 rounded-lg bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold">Heavy PVC</button>
+          </div>
+
+          <div class="space-y-3 text-xs">
+            <div>
+              <div class="flex justify-between font-semibold mb-1"><label for="k-smd">SMD Surface Roughness (µm)</label><span id="kv-smd" class="font-bold text-cognac">2.1</span></div>
+              <input type="range" id="k-smd" min="0.5" max="6.0" step="0.1" value="2.1" oninput="updateComfortModel()" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold mb-1"><label for="k-g">G Shear Rigidity (gf/cm·deg)</label><span id="kv-g" class="font-bold text-steel">8.5</span></div>
+              <input type="range" id="k-g" min="2.0" max="28.0" step="0.5" value="8.5" oninput="updateComfortModel()" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold mb-1"><label for="k-b">B Bending Rigidity (gf·cm²/cm)</label><span id="kv-b" class="font-bold text-espresso">1.1</span></div>
+              <input type="range" id="k-b" min="0.2" max="4.0" step="0.1" value="1.1" oninput="updateComfortModel()" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold mb-1"><label for="k-wvp">WVP Breathability ISO 14268 (mg/cm²·h)</label><span id="kv-wvp" class="font-bold text-sage">4.6</span></div>
+              <input type="range" id="k-wvp" min="0.4" max="6.0" step="0.1" value="4.6" oninput="updateComfortModel()" class="w-full" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold mb-1"><label for="k-t">Thickness (mm)</label><span id="kv-t" class="font-bold text-warmgray">1.3</span></div>
+              <input type="range" id="k-t" min="0.7" max="2.5" step="0.1" value="1.3" oninput="updateComfortModel()" class="w-full" />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-3 gap-2 pt-2 border-t border-warmborder text-center">
+            <div class="p-2.5 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[10px] text-warmgray font-semibold">Roh (2013) Pref.</div>
+              <div id="out-pref" class="text-lg font-extrabold text-cognac">4.85</div>
+              <div class="text-[10px] text-warmgray">/ 7.00</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[10px] text-warmgray font-semibold">Thermal-Tactile</div>
+              <div id="out-tti" class="text-lg font-extrabold text-sage">84.2</div>
+              <div class="text-[10px] text-warmgray">/ 100</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-ivory border border-warmborder">
+              <div class="text-[10px] text-warmgray font-semibold">Ward's Cluster</div>
+              <div id="out-cluster" class="text-sm font-extrabold text-steel mt-1">Cluster I</div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Radar Chart (7 cols) -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-warmborder p-5 shadow-sm flex flex-col justify-between">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-cognac">Roh et al. (2013) · Y = 6.849 − 0.621·SMD − 0.082·G</span>
+            <h3 class="font-bold text-base sm:text-lg text-espresso">Tactile &amp; Thermal Comfort Radar Profile</h3>
+          </div>
+          <div class="h-72 mt-2">
+            <canvas id="comfort-radar-chart" aria-label="Tactile comfort radar chart"></canvas>
+          </div>
+        </div>
+      </div>
+
+      <!-- 2D Sensory Perceptual Map (Faye 2006) + Ward's Cluster Bar Chart (Roh 2013) -->
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-3">
+          <div class="flex items-center justify-between flex-wrap gap-2">
+            <div>
+              <span class="text-xs font-bold uppercase tracking-wider text-cognac">Faye et al. (2006) · MDS / PCA Perceptual Space</span>
+              <h3 class="font-bold text-base text-espresso">2D Sensory Perceptual Map (Live Star Position)</h3>
+            </div>
+            <span class="text-xs font-semibold px-2.5 py-1 rounded-lg bg-amber-50 text-cognac border border-amber-200">Moves Live with Sliders</span>
+          </div>
+          <div class="h-64">
+            <canvas id="sensory-map-chart" aria-label="2D sensory perceptual map"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-3">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-steel">Roh et al. (2013) · Ward's Hierarchical Clustering</span>
+            <h3 class="font-bold text-base text-espresso">Ward's Cluster Preference Comparison</h3>
+          </div>
+          <div class="h-56">
+            <canvas id="ward-cluster-chart" aria-label="Ward cluster preference bar chart"></canvas>
+          </div>
+          <div id="ward-active-note" class="p-3 rounded-xl bg-ivory border border-warmborder text-xs text-espresso"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 5: QR DIGITAL PRODUCT PASSPORT (DPP)                           -->
+    <!-- ================================================================== -->
+    <section id="panel-dpp" role="tabpanel" aria-labelledby="tab-btn-dpp" class="tab-panel hidden space-y-5">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div class="flex flex-wrap gap-2" role="group" aria-label="Select Swatch">
+          <button onclick="renderSwatch('SW-01')" id="sw-btn-SW-01" class="sw-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-cognac text-white shadow-sm">SW-01 · Modified Tara Leather</button>
+          <button onclick="renderSwatch('SW-02')" id="sw-btn-SW-02" class="sw-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-warmborder text-espresso hover:bg-stone-100">SW-02 · Engineered PU Bolster</button>
+          <button onclick="renderSwatch('SW-03')" id="sw-btn-SW-03" class="sw-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-warmborder text-espresso hover:bg-stone-100">SW-03 · Vegan EV (rPES + DecPU)</button>
+          <button onclick="renderSwatch('SW-04')" id="sw-btn-SW-04" class="sw-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-warmborder text-espresso hover:bg-stone-100">SW-04 · Bio-PU Cactus Trim</button>
+        </div>
+        <button onclick="printQRLabels()" class="px-4 py-2 rounded-xl bg-espresso hover:bg-stone-800 text-white text-xs font-bold inline-flex items-center gap-2">
+          <i class="fa-solid fa-print" aria-hidden="true"></i><span data-i18n="dpp_print">Print Cut-Out QR Swatch Labels</span>
+        </button>
+      </div>
+
+      <div id="file-proto-note" class="hidden p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-espresso">
+        <i class="fa-solid fa-triangle-exclamation text-cognac mr-1" aria-hidden="true"></i>
+        <strong>Local File Mode Detected (<code>file://</code>):</strong> Upload this HTML file to Netlify so mobile phones can scan the QR codes and open the live deep link (<code>#swatch=SW-0X</code>).
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+        <!-- QR Code Card (4 cols) -->
+        <div class="lg:col-span-4 bg-white rounded-2xl border border-warmborder p-5 shadow-sm flex flex-col items-center text-center space-y-3">
+          <span id="dpp-code-badge" class="text-xs font-extrabold px-3 py-1 rounded-full bg-amber-100 text-cognac">SW-01 · EU ELV DPP</span>
+          <h2 id="dpp-title" class="font-extrabold text-lg text-espresso">Modified Tara Full-Grain Leather</h2>
+          <div id="dpp-qr-box" class="p-3 bg-white rounded-xl border border-warmborder shadow-inner"></div>
+          <div id="dpp-url-preview" class="text-[11px] font-mono text-warmgray break-all bg-ivory px-3 py-1.5 rounded-lg border border-warmborder w-full"></div>
+        </div>
+
+        <!-- Rich Narrative Passport Cards (8 cols) -->
+        <div class="lg:col-span-8 space-y-4">
+          <!-- At a Glance (For Car Buyers) -->
+          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 space-y-1">
+            <div class="text-xs font-extrabold uppercase tracking-wider text-cognac"><i class="fa-solid fa-car mr-1.5"></i>At a Glance (For Car Buyers)</div>
+            <p id="dpp-buyer-summary" class="text-sm text-espresso leading-relaxed"></p>
+          </div>
+
+          <!-- LCA & Mandatory Control Gates -->
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div class="bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-2">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-sage"><i class="fa-solid fa-earth-europe mr-1.5"></i>LCA &amp; Environmental Profile</div>
+              <p id="dpp-lca-narrative" class="text-xs sm:text-sm text-espresso leading-relaxed"></p>
+            </div>
+            <div class="bg-white rounded-2xl border border-warmborder p-4 shadow-sm space-y-2">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-steel"><i class="fa-solid fa-check-double mr-1.5"></i>Mandatory Control Gates</div>
+              <p id="dpp-gates-narrative" class="text-xs sm:text-sm text-espresso leading-relaxed"></p>
+            </div>
+          </div>
+
+          <!-- High-Contrast Dark Espresso ELV Banner -->
+          <div class="bg-espresso text-white rounded-2xl p-5 shadow-md space-y-2 border border-stone-700">
+            <div class="flex items-center justify-between">
+              <div class="text-xs font-extrabold uppercase tracking-wider text-amber-400">
+                <i class="fa-solid fa-recycle mr-1.5"></i>End-of-Life (ELV) Separation &amp; Recycling Protocol
+              </div>
+              <span class="text-[11px] font-bold px-2.5 py-0.5 rounded bg-stone-800 text-stone-200 border border-stone-700">EU ELV</span>
+            </div>
+            <p id="dpp-elv-protocol" class="text-xs sm:text-sm text-stone-100 leading-relaxed"></p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 6: RULE-BASED ENGINEERING ADVISOR                              -->
+    <!-- ================================================================== -->
+    <section id="panel-advisor" role="tabpanel" aria-labelledby="tab-btn-advisor" class="tab-panel hidden space-y-5">
+      <div class="p-4 rounded-2xl bg-stone-100 border border-warmborder flex items-start gap-3">
+        <div class="w-9 h-9 rounded-xl bg-espresso text-amber-400 flex items-center justify-center shrink-0 mt-0.5">
+          <i class="fa-solid fa-book-bookmark" aria-hidden="true"></i>
+        </div>
+        <div class="text-sm text-espresso">
+          <strong>Deterministic Rule-Based Knowledge Engine (No External LLM):</strong>
+          Synthesizes live specifications from your Tab 1 &amp; Tab 2 settings and answers engineering questions directly from the 13 indexed Web of Science &amp; OEM sources.
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <!-- Quick Prompts & Live Spec Generator (4 cols) -->
+        <div class="lg:col-span-4 bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+          <button onclick="generateLiveOEMSpec()" class="w-full py-3 px-4 rounded-xl bg-cognac hover:bg-amber-800 text-white text-xs sm:text-sm font-bold shadow-sm transition flex items-center justify-center gap-2">
+            <i class="fa-solid fa-file-lines" aria-hidden="true"></i>Generate Live OEM Specification
+          </button>
+
+          <div class="space-y-2">
+            <div class="text-xs font-bold uppercase tracking-wider text-warmgray">Quick Engineering Defense Prompts</div>
+            <button onclick="askAdvisor('Why does leather have high LCA CO2e allocation?')" class="w-full text-left p-2.5 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition">Why does leather have high LCA CO₂e?</button>
+            <button onclick="askAdvisor('How does Modified Tara reduce COD wastewater?')" class="w-full text-left p-2.5 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition">How does Modified Tara reduce COD?</button>
+            <button onclick="askAdvisor('Why is Desserto excluded at 30,000 flex cycles?')" class="w-full text-left p-2.5 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition">Why exclude Desserto from seat cushions?</button>
+            <button onclick="askAdvisor('How does Sousa 2026 recycle PU coated fabric?')" class="w-full text-left p-2.5 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition">How does Sousa (2026) recycle PU seats?</button>
+            <button onclick="askAdvisor('What is Liu 2025 chromium chemical hotspot?')" class="w-full text-left p-2.5 rounded-xl bg-ivory hover:bg-stone-200 border border-warmborder text-xs font-semibold text-espresso transition">What is the Liu (2025) chromium hotspot?</button>
+          </div>
+        </div>
+
+        <!-- Chat / Output Log (8 cols) -->
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-warmborder p-5 shadow-sm flex flex-col justify-between space-y-4 min-h-[420px]">
+          <div id="advisor-log" class="space-y-3 overflow-y-auto max-h-[380px] pr-1"></div>
+
+          <form onsubmit="event.preventDefault(); submitAdvisorInput();" class="flex gap-2 pt-2 border-t border-warmborder">
+            <input type="text" id="advisor-input" placeholder="Ask about LCA allocation, Modified Tara, Desserto, hydrolysis, Sousa 2026, KES-FB..." class="flex-1 px-3.5 py-2.5 rounded-xl bg-ivory border border-warmborder text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-cognac" />
+            <button type="submit" class="px-4 py-2.5 rounded-xl bg-espresso hover:bg-stone-800 text-white text-xs sm:text-sm font-bold transition">Ask</button>
+          </form>
+        </div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 7: 3D MICRO-STRUCTURE & MYTH BUSTER                            -->
+    <!-- ================================================================== -->
+    <section id="panel-micro" role="tabpanel" aria-labelledby="tab-btn-micro" class="tab-panel hidden space-y-6">
+      <!-- 3D Exploded Cross-Section Viewer -->
+      <div class="bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+        <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+          <div>
+            <span class="text-xs font-bold uppercase tracking-wider text-cognac">Meyer et al. (2021) · Sudha et al. (2009) · Sousa et al. (2026)</span>
+            <h2 class="font-extrabold text-xl text-espresso mt-0.5">3D Exploded Material Cross-Section Viewer</h2>
+            <p class="text-xs sm:text-sm text-warmgray">Switch between 4 seat material architectures, rotate in 3D, and explode the internal layers apart.</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button onclick="selectMicroMaterial('leather')" id="mmat-btn-leather" class="mmat-btn px-3 py-2 rounded-xl text-xs font-bold bg-cognac text-white shadow-sm">1. Genuine Leather</button>
+            <button onclick="selectMicroMaterial('pu')" id="mmat-btn-pu" class="mmat-btn px-3 py-2 rounded-xl text-xs font-semibold bg-ivory border border-warmborder text-espresso">2. PU Synthetic</button>
+            <button onclick="selectMicroMaterial('biopu')" id="mmat-btn-biopu" class="mmat-btn px-3 py-2 rounded-xl text-xs font-semibold bg-ivory border border-warmborder text-espresso">3. Cactus / Apple Bio-PU</button>
+            <button onclick="selectMicroMaterial('pinatex')" id="mmat-btn-pinatex" class="mmat-btn px-3 py-2 rounded-xl text-xs font-semibold bg-ivory border border-warmborder text-espresso">4. Piñatex (Non-Woven)</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+          <div class="lg:col-span-7 space-y-3">
+            <div class="relative">
+              <div id="micro-3d-container" class="canvas-3d-wrap border border-warmborder" aria-label="Interactive 3D exploded material cross-section"></div>
+              <div class="absolute bottom-3 left-3 px-3.5 py-1.5 rounded-full bg-white/95 border border-warmborder shadow-sm text-xs font-bold text-espresso pointer-events-none">
+                <span id="micro-active-label">Genuine Full-Grain Leather — 3D Collagen Matrix</span>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-xl bg-ivory border border-warmborder space-y-2">
+              <div class="flex items-center justify-between gap-2">
+                <label for="explode-slider" class="text-xs sm:text-sm font-bold text-espresso"><i class="fa-solid fa-up-down text-cognac mr-1.5"></i>Explode Layers (0% → 100%)</label>
+                <div class="flex items-center gap-2">
+                  <span id="explode-val" class="text-xs font-extrabold text-cognac bg-white px-2.5 py-1 rounded-lg border border-warmborder">65%</span>
+                  <button onclick="toggleAutoExplode()" id="btn-auto-explode" class="px-3 py-1 rounded-lg bg-espresso text-white text-xs font-semibold">Auto-Explode</button>
+                </div>
+              </div>
+              <input type="range" id="explode-slider" min="0" max="100" value="65" oninput="updateExplodeAmount()" class="w-full" />
+            </div>
+          </div>
+
+          <div class="lg:col-span-5 bg-ivory rounded-2xl border border-warmborder p-5 space-y-3.5">
+            <div class="border-b border-warmborder pb-2.5">
+              <div class="text-xs font-bold uppercase tracking-wider text-warmgray">Layer-by-Layer Architecture</div>
+              <h3 id="micro-card-title" class="font-extrabold text-lg text-espresso mt-0.5">—</h3>
+            </div>
+            <div id="micro-layers-list" class="space-y-2.5"></div>
+            <div class="grid grid-cols-2 gap-2.5 pt-2 border-t border-warmborder text-xs">
+              <div class="p-3 rounded-xl bg-white border border-warmborder">
+                <div class="text-warmgray font-semibold">Breathability (WVP)</div>
+                <div id="micro-wvp-val" class="font-extrabold text-sm text-espresso mt-0.5">—</div>
+              </div>
+              <div class="p-3 rounded-xl bg-white border border-warmborder">
+                <div class="text-warmgray font-semibold">End-of-Life (ELV)</div>
+                <div id="micro-elv-val" class="font-extrabold text-sm text-espresso mt-0.5">—</div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 6 Interactive 3D Myth-Buster Flip Cards -->
+      <div class="bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-wider text-sage">Consumer &amp; Engineering Fact-Check · Click or Press Enter to Flip</span>
+          <h2 class="font-extrabold text-xl text-espresso mt-0.5">Myths vs. Science (Doğru Bilinen Yanlışlar)</h2>
+        </div>
+        <div id="myth-cards-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <!-- ================================================================== -->
+    <!-- TAB 8: REFERENCES (KAYNAKÇA)                                       -->
+    <!-- ================================================================== -->
+    <section id="panel-refs" role="tabpanel" aria-labelledby="tab-btn-refs" class="tab-panel hidden space-y-4">
+      <div class="bg-white rounded-2xl border border-warmborder p-5 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 class="font-extrabold text-xl text-espresso">Web of Science &amp; OEM References (Kaynakça)</h2>
+            <p class="text-xs text-warmgray">All numerical thresholds, regression equations, and lifecycle claims in SeatMat DSS 3D map directly to these 13 sources.</p>
+          </div>
+          <input type="text" id="ref-search" oninput="renderReferences()" placeholder="Filter by author, year, or topic..." class="px-3.5 py-2 rounded-xl bg-ivory border border-warmborder text-xs sm:text-sm w-full sm:w-64 focus:outline-none focus:ring-2 focus:ring-cognac" />
+        </div>
+        <div id="refs-list" class="grid grid-cols-1 md:grid-cols-2 gap-3"></div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ==================== FOOTER ==================== -->
+  <footer class="bg-espresso text-stone-300 mt-8 border-t border-stone-800">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 py-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <div>
+        <div class="font-bold text-white text-sm">SeatMat DSS 3D — Automotive Seat Material Decision Support System</div>
+        <div class="text-xs text-stone-400 mt-0.5">Developed by İbrahim Kerem Ataç · Web of Science Evidence-Based Engineering Prototype</div>
+      </div>
+      <div class="flex flex-wrap items-center gap-3 text-xs">
+        <button onclick="openMethodologyModal()" class="text-amber-400 hover:text-amber-300 underline font-semibold">Methodology &amp; Scope</button>
+        <span class="text-stone-600">|</span>
+        <button onclick="openReferencesModal()" class="text-emerald-400 hover:text-emerald-300 underline font-semibold">References (13)</button>
+        <span class="text-stone-600">|</span>
+        <span class="text-stone-400">100% Client-Side · Zero API Keys</span>
+      </div>
+    </div>
+  </footer>
+
+  <!-- ==================== MODAL DIALOG ==================== -->
+  <div id="app-modal" class="hidden fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="modal-title" onclick="if(event.target===this) closeModal()">
+    <div class="bg-white rounded-2xl border border-warmborder max-w-3xl w-full max-h-[85vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 bg-espresso text-white flex items-center justify-between">
+        <h3 id="modal-title" class="font-extrabold text-base">Modal</h3>
+        <button onclick="closeModal()" aria-label="Close modal" class="w-8 h-8 rounded-lg bg-stone-800 hover:bg-stone-700 text-white flex items-center justify-center"><i class="fa-solid fa-xmark"></i></button>
+      </div>
+      <div id="modal-body" class="p-5 overflow-y-auto text-sm text-espresso space-y-3"></div>
+    </div>
+  </div>
+
+  <!-- ==================== APPLICATION SCRIPT ==================== -->
+  <script>
+    // =========================================================================
+    // 1. GLOBAL STATE & BILINGUAL TRANSLATIONS (EN / TR)
+    // =========================================================================
+    let currentLang = 'en';
+    let audienceMode = 'buyer';
+    let selectedZone = 'cushion';
+    let taraMode = 'tara';
+    let currentSwatchId = 'SW-01';
+    let currentDemoId = 'hydrolysis';
+    let currentMicroMat = 'leather';
+    let agingYear = 0;
+    let agingPlaying = false;
+    let agingTimer = null;
+    let autoExplode = false;
+    const TAB_ORDER = ['dss', 'lca', 'vision', 'comfort', 'dpp', 'advisor', 'micro', 'refs'];
+
+    const I18N = {
+      en: {
+        status_pill: '100% Client-Side · Zero API Keys',
+        header_subtitle: 'Automotive Seat Material Decision Support System — For Car Buyers & Engineers',
+        aud_buyer: 'Driver & Buyer', aud_engineer: 'Engineering',
+        btn_methodology: 'Methodology', btn_references: 'References',
+        tab_1: '1. 3D Seat Configurator', tab_2: '2. LCA & Modified Tara', tab_3: '3. Surface Screening (Demo)',
+        tab_4: '4. Tactile Comfort', tab_5: '5. QR Passport', tab_6: '6. Rule-Based Advisor',
+        tab_7: '7. 3D Micro-Structure & Myths', tab_8: '8. References (13)',
+        b1_title: 'What This Means for You:',
+        b1_body: 'You don\'t have to choose "all-leather" or "all-plastic." Slide what matters most to you (coolness, durability, low carbon, recyclability) and watch the 3D car seat assign the smartest hybrid material to each zone. Then drag the <strong>0 → 10 Year</strong> bar to see how each surface ages.',
+        dss_presets_lbl: 'Segment Presets', p_hybrid: 'Balanced Hybrid', p_hybrid_s: 'Recommended',
+        p_prem: 'Premium / Long-Life', p_prem_s: 'Max Comfort & Tear', p_ev: 'EV / Vegan Focus', p_ev_s: 'Low CO₂e & Circular',
+        p_fleet: 'Economy / Fleet', p_fleet_s: 'Engineered Wear',
+        dss_weights_lbl: 'Priority Weights (0–100)',
+        w_comfort: '1. Breathability & Comfort (ISO 14268)', w_mech: '2. Mechanical Durability (ISO 3376/3377)',
+        w_co2: '3. Low Upstream CO₂e (PEFCR / BMW)', w_rec: '4. End-of-Life Recyclability (Sousa 2026)',
+        dss_gates_lbl: 'Engineering Process Gates',
+        g_tara: 'Modified Tara Tanning', g_tara_s: '(−15–21.5% COD, chrome-free leather bonus)',
+        g_qa: 'Mandatory Quality Gates', g_qa_s: '(Hydrolysis, crocking & separable PU layers)',
+        g_flex: 'Enforce 30,000 Flex-Cycle Safety Gate', g_flex_s: '(Auto-excludes Desserto from Center Cushion)',
+        seat3d_title: 'Sculpted 3D Interactive Automotive Seat',
+        seat3d_sub: 'Drag to rotate 360° · Scroll to zoom · Click any seat zone or use buttons below',
+        aging_title: 'Service-Life Aging Simulator: 0 → 10 Years', aging_play: 'Play', btn_reset: 'Reset',
+        aging_y0: 'Year 0 (New)', aging_y3: 'Year 3–4 (30k Flex Gate)', aging_y7: 'Year 7 (Hydrolysis Risk)', aging_y10: 'Year 10 (Long-Life)',
+        aging_qa_tip: 'Test Quality Gates OFF (Hydrolysis)',
+        z_cushion: '1. Center Cushion', z_bolsters: '2. Side Bolsters', z_headrest: '3. Headrest / EV', z_rear: '4. Rear / Trim',
+        btn_print_spec: 'Print OEM Spec', iso_chart_title: 'Normalized ISO Benchmark (Meyer 2021 / Sudha 2009)',
+        b2_title: 'Why Does Leather Score High on Carbon?',
+        b2_body: 'Even at Brugnoli et al. (2025)\'s revised <strong>1.82% hide economic allocation</strong> (vs. 3.50% EU PEFCR default), upstream cattle farming creates ~68.4% of leather\'s carbon score (15.03 of 22.0 kg CO₂e/kg) before tanning starts. Slide to 0% to see tannery-only impact, then toggle <strong>Modified Tara</strong> on the right to see −15% to −21.5% wastewater COD reduction vs. conventional glutaraldehyde.',
+        lca_left_title: 'Hide Economic Allocation & Decarbonization Simulator',
+        lca_left_sub: 'Adjust hide economic allocation (0–10%) and toggle Scenarios B & C to see live GWP impact.',
+        lca_alloc_lbl: 'Hide Economic Allocation Ratio (%)',
+        lca_liu_note: 'Basic Chromium Sulfate accounts for <strong>89.9% of tanning-step chemical CO₂e only</strong> (excluding upstream cattle farming, automotive leather PCF = 0.959 kg CO₂e/ft²: 0.667 chemicals + 0.269 energy).',
+        lca_right_title: 'Tannery Wastewater: Glutaraldehyde (Wet-White) vs. Modified Tara',
+        lca_right_sub: 'Plant-derived Modified Tara (40–50 µm) compared directly against conventional glutaraldehyde pre-tanning.',
+        lca_cod_note: 'Wastewater COD (mg O₂/L) measures oxidizable water pollution, not greenhouse gas emissions (CO₂e).',
+        v_honest_title: 'Transparent Concept Demo (Client-Side Pixel Heuristics):',
+        v_honest_body: 'This module runs deterministic HTML5 Canvas <code>ImageData</code> pixel analysis directly in your browser—<strong>no external AI/LLM and zero hardcoded fake confidence percentages</strong>.',
+        v_title: 'Select Deterministic Demo Sample or Upload Photo', v_upload: 'Upload Upholstery Photo', v_run: 'Re-Run Pixel Screening', v_res_title: 'Computed ImageData Telemetry',
+        b4_title: 'How Does a Seat Feel Before You Sit On It?',
+        b4_body: 'Lab instruments measure surface smoothness, stiffness, and breathability. Pick a preset below or move the sliders to see where the material lands on the <strong>2D Feel Map</strong> and its predicted comfort score.',
+        c_title: 'KES-FB Mechanical & Thermal Inputs', dpp_print: 'Print Cut-Out QR Swatch Labels'
+      },
+      tr: {
+        status_pill: '%100 İstemci Tabanlı · API Anahtarsız',
+        header_subtitle: 'Otomotiv Koltuk Malzemesi Karar Destek Sistemi — Araç Alıcıları ve Mühendisler İçin',
+        aud_buyer: 'Sürücü / Tüketici', aud_engineer: 'Mühendis',
+        btn_methodology: 'Metodoloji', btn_references: 'Kaynakça',
+        tab_1: '1. 3D Koltuk Yapılandırıcı', tab_2: '2. LCA & Modifiye Tara', tab_3: '3. Yüzey Ön Tarama (Demo)',
+        tab_4: '4. Dokunsal Konfor', tab_5: '5. QR Pasaport', tab_6: '6. Kural Tabanlı Asistan',
+        tab_7: '7. 3D Katman Kesiti & Mitler', tab_8: '8. Kaynakça (13)',
+        b1_title: 'Sürücü İçin Ne Anlama Gelir?',
+        b1_body: '"Ya tamamen deri ya tamamen plastik" seçmek zorunda değilsiniz. Sizin için önemli olan çubukları kaydırın ve 3D koltuğun her bölgeye en akıllı hibrit malzemeyi atamasını izleyin. Ardından <strong>0 → 10 Yıl</strong> çubuğuyla yaşlanmayı görün.',
+        dss_presets_lbl: 'Araç Segmenti Şablonları', p_hybrid: 'Dengeli Hibrit', p_hybrid_s: 'Önerilen',
+        p_prem: 'Premium / Uzun Ömür', p_prem_s: 'Maks. Konfor & Yırtılma', p_ev: 'EV / Vegan Odaklı', p_ev_s: 'Düşük CO₂e & Döngüsel',
+        p_fleet: 'Ekonomi / Filo', p_fleet_s: 'Mühendislik Aşınma',
+        dss_weights_lbl: 'Öncelik Ağırlıkları (0–100)',
+        w_comfort: '1. Nefes Alabilirlik & Konfor (ISO 14268)', w_mech: '2. Mekanik Dayanım (ISO 3376/3377)',
+        w_co2: '3. Düşük Karbon Ayak İzi (PEFCR / BMW)', w_rec: '4. Ömür Sonu Geri Dönüşüm (Sousa 2026)',
+        dss_gates_lbl: 'Mühendislik Proses Kapıları',
+        g_tara: 'Modifiye Tara Tabaklama', g_tara_s: '(−%15–21,5 KOİ, kromsuz deri avantajı)',
+        g_qa: 'Zorunlu Kalite Kapıları', g_qa_s: '(Hidroliz, sürtünme ve ayrılabilir PU katmanları)',
+        g_flex: '30.000 Bükülme Güvenlik Kapısı', g_flex_s: '(Desserto\'yu orta minderden otomatik eler)',
+        seat3d_title: '3D İnteraktif Otomotiv Koltuğu',
+        seat3d_sub: '360° döndürmek için sürükleyin · Yakınlaştırın · Bölgelere tıklayın',
+        aging_title: 'Kullanım Ömrü Yaşlanma Simülatörü: 0 → 10 Yıl', aging_play: 'Oynat', btn_reset: 'Sıfırla',
+        aging_y0: '0. Yıl (Sıfır)', aging_y3: '3–4. Yıl (30k Bükülme)', aging_y7: '7. Yıl (Hidroliz Riski)', aging_y10: '10. Yıl (Uzun Ömür)',
+        aging_qa_tip: 'Kalite Kapısını Kapat (Hidrolizi Gör)',
+        z_cushion: '1. Orta Minder', z_bolsters: '2. Yan Destekler', z_headrest: '3. Başlık / EV', z_rear: '4. Arka / Trim',
+        btn_print_spec: 'OEM Şartname Yazdır', iso_chart_title: 'Normalize ISO Kıyaslaması (Meyer 2021 / Sudha 2009)',
+        b2_title: 'Derinin Karbon Skoru Neden Yüksek Çıkıyor?',
+        b2_body: 'Brugnoli et al. (2025)\'in güncellenmiş <strong>%1,82 ekonomik tahsis</strong> tabanında bile (%3,50 AB PEFCR varsayılanına kıyasla) çiftlik aşaması karbon yükünün ~%68,4\'ünü oluşturur (22,0 kg CO₂e/kg\'ın 15,03\'ü). Solda %0\'a çekip sadece tabakhaneyi görün, sağda <strong>Modifiye Tara</strong> ile glutaraldehite kıyasla %15–21,5 KOİ düşüşünü inceleyin.',
+        lca_left_title: 'Ham Deri Ekonomik Tahsis & Karbonsuzlaşma Simülatörü',
+        lca_left_sub: 'Ekonomik tahsis oranını (%0–10) ve B/C senaryolarını değiştirerek GWP etkisini canlı izleyin.',
+        lca_alloc_lbl: 'Ham Deri Ekonomik Tahsis Oranı (%)',
+        lca_liu_note: 'Bazik Krom Sülfat <strong>yalnızca tabaklama adımı kimyasal CO₂e\'sinin %89,9\'unu</strong> oluşturur (çiftlik hariç otomotiv derisi PCF = 0,959 kg CO₂e/ft²: 0,667 kimyasal + 0,269 enerji).',
+        lca_right_title: 'Tabakhane Atık Suyu: Glutaraldehit (Wet-White) vs. Modifiye Tara',
+        lca_right_sub: 'Bitkisel Modifiye Tara (40–50 µm) doğrudan geleneksel glutaraldehit ön tabaklama ile kıyaslanır.',
+        lca_cod_note: 'Atık su KOİ (mg O₂/L) oksitlenebilir su kirliliğini ölçer, doğrudan sera gazı (CO₂e) değildir.',
+        v_honest_title: 'Şeffaf Konsept Demo (Tarayıcı İçi Piksel Analizi):',
+        v_honest_body: 'Bu modül doğrudan tarayıcınızda deterministik HTML5 Canvas <code>ImageData</code> piksel analizi çalıştırır—<strong>harici AI/LLM ve sahte güven yüzdesi içermez</strong>.',
+        v_title: 'Deterministik Demo Numunesi Seçin veya Fotoğraf Yükleyin', v_upload: 'Döşeme Fotoğrafı Yükle', v_run: 'Piksel Taramasını Yenile', v_res_title: 'Hesaplanan ImageData Metrikleri',
+        b4_title: 'Koltuk Oturmadan Önce Nasıl Hissettirir?',
+        b4_body: 'Laboratuvar cihazları yüzey pürüzsüzlüğünü, sertliğini ve nefes alabilirliğini ölçer. Aşağıdan bir malzeme seçin veya çubukları kaydırarak <strong>2D Algı Haritası</strong> üzerindeki yerini görün.',
+        c_title: 'KES-FB Mekanik ve Termal Girdiler', dpp_print: 'Kesilebilir QR Numune Etiketlerini Yazdır'
+      }
+    };
+
+    function applyTranslations() {
+      document.querySelectorAll('[data-i18n]').forEach(el => {
+        const key = el.getAttribute('data-i18n');
+        if (I18N[currentLang][key]) el.innerHTML = I18N[currentLang][key];
+      });
+    }
+
+    function toggleLanguage() {
+      currentLang = currentLang === 'en' ? 'tr' : 'en';
+      document.documentElement.lang = currentLang;
+      document.getElementById('lang-label').textContent = currentLang.toUpperCase();
+      applyTranslations();
+      updateDSS();
+      updateAgingSim();
+      updateComfortModel();
+      renderSwatch(currentSwatchId);
+      renderMicroBreakdown();
+      renderMythCards();
+    }
+
+    function setAudienceMode(mode) {
+      audienceMode = mode;
+      document.body.classList.toggle('mode-buyer', mode === 'buyer');
+      document.body.classList.toggle('mode-engineer', mode === 'engineer');
+      document.getElementById('aud-btn-buyer').className = mode === 'buyer'
+        ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-cognac text-white transition'
+        : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-stone-300 hover:text-white transition';
+      document.getElementById('aud-btn-engineer').className = mode === 'engineer'
+        ? 'px-2.5 py-1.5 rounded-lg text-xs font-bold bg-steel text-white transition'
+        : 'px-2.5 py-1.5 rounded-lg text-xs font-semibold text-stone-300 hover:text-white transition';
+      updateAgingSim();
+    }
+
+    // =========================================================================
+    // 2. ACCESSIBLE TAB NAVIGATION
+    // =========================================================================
+    function switchTab(tabId) {
+      document.querySelectorAll('.tab-panel').forEach(p => p.classList.add('hidden'));
+      const target = document.getElementById('panel-' + tabId);
+      if (target) target.classList.remove('hidden');
+
+      document.querySelectorAll('.tab-btn').forEach(btn => {
+        const active = btn.id === 'tab-btn-' + tabId;
+        btn.setAttribute('aria-selected', String(active));
+        btn.setAttribute('tabindex', active ? '0' : '-1');
+        btn.className = active
+          ? 'tab-btn px-3 py-2 rounded-lg text-xs font-bold bg-cognac text-white whitespace-nowrap transition flex items-center gap-1.5'
+          : 'tab-btn px-3 py-2 rounded-lg text-xs font-semibold text-stone-300 hover:text-white hover:bg-stone-800 whitespace-nowrap transition flex items-center gap-1.5';
+      });
+
+      if (tabId === 'dss') setTimeout(() => { handleSeatResize(); updateDSS(); }, 40);
+      if (tabId === 'lca') setTimeout(() => { updateLCACharts(); updateCODChart(); }, 40);
+      if (tabId === 'comfort') setTimeout(() => { updateComfortModel(); }, 40);
+      if (tabId === 'dpp') renderSwatch(currentSwatchId);
+      if (tabId === 'micro') setTimeout(() => { handleMicroResize(); renderMicroBreakdown(); }, 40);
+      if (tabId === 'refs') renderReferences();
+    }
+
+    function handleTabKey(e, idx) {
+      if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        const next = TAB_ORDER[(idx + 1) % TAB_ORDER.length];
+        switchTab(next);
+        document.getElementById('tab-btn-' + next).focus();
+      } else if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        const prev = TAB_ORDER[(idx - 1 + TAB_ORDER.length) % TAB_ORDER.length];
+        switchTab(prev);
+        document.getElementById('tab-btn-' + prev).focus();
+      }
+    }
+
+    // =========================================================================
+    // 3. SEEDED PRNG & MATERIALS DATABASE
+    // =========================================================================
+    function mulberry32(seed) {
+      let a = seed >>> 0;
+      return function () {
+        a |= 0; a = a + 0x6D2B79F5 | 0;
+        let t = Math.imul(a ^ a >>> 15, 1 | a);
+        t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
+        return ((t ^ t >>> 14) >>> 0) / 4294967296;
+      };
+    }
+
+    const MATERIALS = [
+      { id: 'leather', name: { en: 'Modified Tara Leather', tr: 'Modifiye Tara Deri' }, hex: '#B85A24', comfort: 95, mech: 92, co2: 32, rec: 78 },
+      { id: 'pu', name: { en: 'Engineered PU (Knitted Backing)', tr: 'Mühendislik PU (Örme Astarlı)' }, hex: '#3B6E8C', comfort: 44, mech: 84, co2: 74, rec: 52 },
+      { id: 'vegan_ev', name: { en: 'Recyclable rPES + DecPU', tr: 'Geri Dönüşümlü rPES + DecPU' }, hex: '#2D6A4F', comfort: 52, mech: 74, co2: 88, rec: 84 },
+      { id: 'desserto', name: { en: 'Bio-PU Cactus (Desserto)', tr: 'Biyo-PU Kaktüs (Desserto)' }, hex: '#6B705C', comfort: 40, mech: 42, co2: 78, rec: 38 }
+    ];
+
+    const ZONES = {
+      cushion: { en: 'Center Seat Cushion', tr: 'Orta Oturma Minderi', mult: { comfort: 1.35, mech: 1.15, co2: 0.90, rec: 0.95 } },
+      bolsters: { en: 'Side Bolsters & Seams', tr: 'Yan Destekler & Dikişler', mult: { comfort: 0.80, mech: 1.35, co2: 1.00, rec: 0.95 } },
+      headrest: { en: 'Headrest / EV Contact', tr: 'Başlık / EV Temas', mult: { comfort: 0.95, mech: 0.85, co2: 1.30, rec: 1.15 } },
+      rear: { en: 'Rear Shell / Decorative Trim', tr: 'Arka Kaplama / Trim', mult: { comfort: 0.55, mech: 0.70, co2: 1.35, rec: 1.30 } }
+    };
+
+    function getDSSControls() {
+      return {
+        comfort: +document.getElementById('w-comfort').value,
+        mech: +document.getElementById('w-mech').value,
+        co2: +document.getElementById('w-co2').value,
+        rec: +document.getElementById('w-rec').value,
+        tara: document.getElementById('gate-tara').checked,
+        qa: document.getElementById('gate-qa').checked,
+        flex: document.getElementById('gate-flex').checked
+      };
+    }
+
+    function computeZoneRanking(zoneId, ctrl) {
+      const z = ZONES[zoneId];
+      const wSum = Math.max(1, ctrl.comfort * z.mult.comfort + ctrl.mech * z.mult.mech + ctrl.co2 * z.mult.co2 + ctrl.rec * z.mult.rec);
+
+      return MATERIALS.map(m => {
+        let excluded = (zoneId === 'cushion' && ctrl.flex && m.id === 'desserto');
+        let cScore = m.comfort, mScore = m.mech, eScore = m.co2, rScore = m.rec;
+
+        if (m.id === 'leather' && ctrl.tara) { eScore += 16; rScore += 8; }
+        if ((m.id === 'pu' || m.id === 'vegan_ev') && ctrl.qa) { mScore += 6; rScore += 18; }
+        if (zoneId === 'bolsters' && m.id === 'pu') { mScore += 28; eScore += 10; }
+        if (zoneId === 'headrest' && m.id === 'vegan_ev') { eScore += 10; }
+        if (zoneId === 'rear' && m.id === 'desserto') { eScore += 8; }
+
+        const total = (
+          cScore * ctrl.comfort * z.mult.comfort +
+          mScore * ctrl.mech * z.mult.mech +
+          eScore * ctrl.co2 * z.mult.co2 +
+          rScore * ctrl.rec * z.mult.rec
+        ) / wSum;
+
+        return { material: m, score: excluded ? -1 : total, excluded };
+      }).sort((a, b) => b.score - a.score);
+    }
+
+    function applySegmentPreset(key) {
+      const presets = {
+        hybrid: { c: 80, m: 85, e: 75, r: 70 },
+        premium: { c: 95, m: 95, e: 35, r: 60 },
+        ev: { c: 55, m: 65, e: 98, r: 92 },
+        fleet: { c: 45, m: 92, e: 75, r: 65 }
+      };
+      const p = presets[key];
+      document.getElementById('w-comfort').value = p.c;
+      document.getElementById('w-mech').value = p.m;
+      document.getElementById('w-co2').value = p.e;
+      document.getElementById('w-rec').value = p.r;
+
+      document.querySelectorAll('.preset-btn').forEach(b => {
+        const act = b.id === 'preset-' + key;
+        b.className = act
+          ? 'preset-btn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-left transition'
+          : 'preset-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition';
+      });
+      updateDSS();
+    }
+
+    // =========================================================================
+    // 4. THREE.JS SCULPTED 3D BUCKET SEAT & REALISTIC 0->10 YEAR AGING
+    // =========================================================================
+    let seatScene, seatCamera, seatRenderer, seatControls, raycaster, mouseVec;
+    let zoneMeshes = [], zoneMaterials = {};
+    let _baseGrainTex = null;
+
+    function createRoundedRectShape(w, h, r) {
+      const s = new THREE.Shape();
+      const x = -w / 2, y = -h / 2;
+      s.moveTo(x + r, y);
+      s.lineTo(x + w - r, y);
+      s.quadraticCurveTo(x + w, y, x + w, y + r);
+      s.lineTo(x + w, y + h - r);
+      s.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+      s.lineTo(x + r, y + h);
+      s.quadraticCurveTo(x, y + h, x, y + h - r);
+      s.lineTo(x, y + r);
+      s.quadraticCurveTo(x, y, x + r, y);
+      return s;
+    }
+
+    function makeBevelExtrude(shape, depth, bevelSize = 0.04, bevelThick = 0.04) {
+      const geo = new THREE.ExtrudeGeometry(shape, {
+        depth, bevelEnabled: true, bevelSegments: 4, steps: 1,
+        bevelSize, bevelThickness: bevelThick
+      });
+      geo.center();
+      return geo;
+    }
+
+    function createMicroGrainTexture() {
+      const c = document.createElement('canvas'); c.width = 256; c.height = 256;
+      const ctx = c.getContext('2d');
+      ctx.fillStyle = '#808080'; ctx.fillRect(0, 0, 256, 256);
+      const rng = mulberry32(4211);
+      for (let i = 0; i < 4500; i++) {
+        const v = Math.floor(105 + rng() * 46);
+        ctx.fillStyle = `rgb(${v},${v},${v})`;
+        ctx.fillRect(rng() * 256, rng() * 256, 2, 2);
+      }
+      const tex = new THREE.CanvasTexture(c);
+      tex.wrapS = THREE.RepeatWrapping; tex.wrapT = THREE.RepeatWrapping;
+      tex.repeat.set(3, 3);
+      return tex;
+    }
+
+    // UPGRADED REALISTIC SEEDED AGING TEXTURE GENERATOR (FROM BU IYI 2)
+    function createAgedMaterialTextures(matId, baseHex, year, qaOn, zoneId) {
+      const size = 256;
+      const albCanvas = document.createElement('canvas');
+      albCanvas.width = size; albCanvas.height = size;
+      const aCtx = albCanvas.getContext('2d');
+
+      const bmpCanvas = document.createElement('canvas');
+      bmpCanvas.width = size; bmpCanvas.height = size;
+      const bCtx = bmpCanvas.getContext('2d');
+
+      const t = Math.max(0, Math.min(1, year / 10));
+      const baseCol = new THREE.Color(baseHex);
+      const seedBase = matId === 'leather' ? 1103 : matId === 'pu' ? 2207 : matId === 'vegan_ev' ? 3313 : 4421;
+      const rng = mulberry32(seedBase);
+      const isStaticZone = (zoneId === 'headrest' || zoneId === 'rear');
+
+      const fillCol = baseCol.clone();
+      if (matId === 'leather') {
+        fillCol.multiplyScalar(1 - t * 0.13);
+      } else if (isStaticZone && year >= 4) {
+        const uvFade = Math.min(1, (year - 3.5) / 6.5);
+        fillCol.lerp(new THREE.Color('#9ca8a1'), uvFade * 0.12);
+      } else if (matId === 'pu' && qaOn && year >= 7) {
+        fillCol.lerp(new THREE.Color('#6f8594'), ((year - 6.5) / 3.5) * 0.09);
+      }
+
+      aCtx.fillStyle = '#' + fillCol.getHexString();
+      aCtx.fillRect(0, 0, size, size);
+      bCtx.fillStyle = '#808080';
+      bCtx.fillRect(0, 0, size, size);
+
+      // Fine micro-grain pebble texture
+      for (let i = 0; i < 4000; i++) {
+        const x = rng() * size, y = rng() * size;
+        const delta = Math.floor((rng() - 0.5) * 24);
+        const bv = Math.max(90, Math.min(165, 128 + delta));
+        bCtx.fillStyle = `rgb(${bv},${bv},${bv})`;
+        bCtx.fillRect(x, y, 2, 2);
+        aCtx.fillStyle = delta > 0 ? 'rgba(255,255,255,0.032)' : 'rgba(0,0,0,0.042)';
+        aCtx.fillRect(x, y, 2, 2);
+      }
+
+      const drawSpiderwebCrazing = (count, alpha, lineW, branchLen, exposePale) => {
+        aCtx.strokeStyle = `rgba(18, 22, 26, ${alpha})`;
+        aCtx.lineWidth = lineW;
+        bCtx.strokeStyle = '#181818';
+        bCtx.lineWidth = lineW + 0.5;
+        for (let k = 0; k < count; k++) {
+          let x = rng() * size, y = rng() * size;
+          aCtx.beginPath(); bCtx.beginPath();
+          aCtx.moveTo(x, y); bCtx.moveTo(x, y);
+          for (let s = 0; s < 6; s++) {
+            const nx = x + (rng() - 0.5) * branchLen;
+            const ny = y + (rng() - 0.5) * branchLen;
+            aCtx.lineTo(nx, ny); bCtx.lineTo(nx, ny);
+            if (s % 2 === 1) {
+              const bx = nx + (rng() - 0.5) * (branchLen * 0.6);
+              const by = ny + (rng() - 0.5) * (branchLen * 0.6);
+              aCtx.moveTo(nx, ny); aCtx.lineTo(bx, by); aCtx.moveTo(nx, ny);
+              bCtx.moveTo(nx, ny); bCtx.lineTo(bx, by); bCtx.moveTo(nx, ny);
+            }
+            x = nx; y = ny;
+          }
+          aCtx.stroke(); bCtx.stroke();
+          if (exposePale && k % 3 === 0) {
+            aCtx.strokeStyle = 'rgba(225, 222, 214, 0.45)';
+            aCtx.lineWidth = 0.6;
+            aCtx.stroke();
+            aCtx.strokeStyle = `rgba(18, 22, 26, ${alpha})`;
+            aCtx.lineWidth = lineW;
+          }
+        }
+      };
+
+      if (matId === 'leather' && year >= 2) {
+        const creases = Math.floor(t * 14);
+        aCtx.strokeStyle = `rgba(52, 20, 4, ${0.07 + t * 0.11})`;
+        aCtx.lineWidth = 1.0;
+        bCtx.strokeStyle = `rgba(82, 82, 82, ${0.18 + t * 0.22})`;
+        bCtx.lineWidth = 1.2;
+        for (let k = 0; k < creases; k++) {
+          let x = rng() * size, y = rng() * size;
+          aCtx.beginPath(); bCtx.beginPath();
+          aCtx.moveTo(x, y); bCtx.moveTo(x, y);
+          for (let s = 0; s < 4; s++) {
+            x += (rng() - 0.5) * 52; y += (rng() - 0.5) * 16;
+            aCtx.lineTo(x, y); bCtx.lineTo(x, y);
+          }
+          aCtx.stroke(); bCtx.stroke();
+        }
+      } else if (matId === 'pu' && !isStaticZone) {
+        if (qaOn && year >= 7.5) {
+          const sev = Math.min(1, (year - 7.5) / 2.5);
+          aCtx.strokeStyle = `rgba(26, 40, 52, ${0.14 + sev * 0.16})`;
+          aCtx.lineWidth = 0.9;
+          bCtx.strokeStyle = '#585858';
+          bCtx.lineWidth = 1.1;
+          for (let k = 0; k < Math.floor(6 + sev * 10); k++) {
+            let x = rng() * size, y = rng() * size;
+            aCtx.beginPath(); bCtx.beginPath();
+            aCtx.moveTo(x, y); bCtx.moveTo(x, y);
+            for (let s = 0; s < 4; s++) {
+              x += (rng() - 0.5) * 40; y += (rng() - 0.5) * 18;
+              aCtx.lineTo(x, y); bCtx.lineTo(x, y);
+            }
+            aCtx.stroke(); bCtx.stroke();
+          }
+        } else if (!qaOn && year >= 5) {
+          const sev = Math.min(1, (year - 4.5) / 5.5);
+          for (let p = 0; p < Math.floor(6 + sev * 10); p++) {
+            const cx = rng() * size, cy = rng() * size;
+            const grad = aCtx.createRadialGradient(cx, cy, 2, cx, cy, 30 + rng() * 20);
+            grad.addColorStop(0, `rgba(185, 195, 202, ${0.08 + sev * 0.12})`);
+            grad.addColorStop(1, 'rgba(185, 195, 202, 0)');
+            aCtx.fillStyle = grad;
+            aCtx.fillRect(0, 0, size, size);
+          }
+          drawSpiderwebCrazing(Math.floor(24 + sev * 46), 0.42 + sev * 0.36, 0.75 + sev * 0.45, 24, false);
+        }
+      } else if (matId === 'desserto' && year >= 3) {
+        const sev = Math.min(1, (year - 2.5) / 6.5);
+        drawSpiderwebCrazing(Math.floor(30 + sev * 54), 0.50 + sev * 0.38, 0.85 + sev * 0.55, 26, true);
+      }
+
+      const mapTex = new THREE.CanvasTexture(albCanvas);
+      mapTex.wrapS = THREE.RepeatWrapping; mapTex.wrapT = THREE.RepeatWrapping; mapTex.repeat.set(1.5, 1.5);
+      const bumpTex = new THREE.CanvasTexture(bmpCanvas);
+      bumpTex.wrapS = THREE.RepeatWrapping; bumpTex.wrapT = THREE.RepeatWrapping; bumpTex.repeat.set(1.5, 1.5);
+      return { mapTex, bumpTex };
+    }
+
+    function initThreeSeat() {
+      const container = document.getElementById('seat-3d-container');
+      if (!container || typeof THREE === 'undefined') return;
+
+      _baseGrainTex = createMicroGrainTexture();
+
+      seatScene = new THREE.Scene();
+      seatCamera = new THREE.PerspectiveCamera(34, (container.clientWidth || 600) / 390, 0.1, 100);
+      seatCamera.position.set(2.55, 1.65, 3.35);
+
+      seatRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      seatRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      seatRenderer.setSize(container.clientWidth || 600, 390);
+      seatRenderer.shadowMap.enabled = true;
+      seatRenderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      container.innerHTML = '';
+      container.appendChild(seatRenderer.domElement);
+
+      seatControls = new THREE.OrbitControls(seatCamera, seatRenderer.domElement);
+      seatControls.enableDamping = true;
+      seatControls.dampingFactor = 0.07;
+      seatControls.target.set(0, 0.92, 0.02);
+      seatControls.autoRotate = true;
+      seatControls.autoRotateSpeed = 0.9;
+
+      // 3-Point Studio Lighting
+      seatScene.add(new THREE.HemisphereLight(0xfffdf8, 0xe8e2d8, 0.78));
+
+      const keyLight = new THREE.DirectionalLight(0xfffaf0, 0.95);
+      keyLight.position.set(3.8, 6.5, 4.8);
+      keyLight.castShadow = true;
+      keyLight.shadow.mapSize.width = 1024;
+      keyLight.shadow.mapSize.height = 1024;
+      keyLight.shadow.bias = -0.0005;
+      keyLight.shadow.camera.near = 1;
+      keyLight.shadow.camera.far = 18;
+      keyLight.shadow.camera.left = -3;
+      keyLight.shadow.camera.right = 3;
+      keyLight.shadow.camera.top = 3;
+      keyLight.shadow.camera.bottom = -3;
+      seatScene.add(keyLight);
+
+      const rimLight = new THREE.DirectionalLight(0xdbeafe, 0.45);
+      rimLight.position.set(-3.5, 4.0, -4.5);
+      seatScene.add(rimLight);
+
+      const fillLight = new THREE.DirectionalLight(0xffffff, 0.32);
+      fillLight.position.set(-4.2, 2.4, 2.5);
+      seatScene.add(fillLight);
+
+      // Smooth Circular Studio Turntable Disc
+      const turntable = new THREE.Mesh(
+        new THREE.CylinderGeometry(4.2, 4.2, 0.04, 64),
+        new THREE.MeshStandardMaterial({ color: 0xfaf8f5, roughness: 0.88, metalness: 0.02 })
+      );
+      turntable.position.y = -0.02;
+      turntable.receiveShadow = true;
+      seatScene.add(turntable);
+
+      // Zone Materials with Realistic Satin Sheen & Micro-Grain Bump
+      ['cushion', 'bolsters', 'headrest', 'rear'].forEach(z => {
+        zoneMaterials[z] = new THREE.MeshPhysicalMaterial({
+          color: 0xffffff,
+          roughness: 0.48,
+          metalness: 0.04,
+          clearcoat: 0.10,
+          clearcoatRoughness: 0.45,
+          bumpMap: _baseGrainTex,
+          bumpScale: 0.008
+        });
+      });
+
+      const chromeMat = new THREE.MeshStandardMaterial({ color: 0xd4d4d8, metalness: 0.88, roughness: 0.18 });
+      const railMat = new THREE.MeshStandardMaterial({ color: 0x1f2023, metalness: 0.45, roughness: 0.55 });
+      const stitchMat = new THREE.MeshStandardMaterial({ color: 0x2a2420, roughness: 0.9, metalness: 0.0 });
+
+      zoneMeshes = [];
+      const seatGroup = new THREE.Group();
+
+      const addZoneMesh = (geo, zoneId, pos, rot, parent = seatGroup) => {
+        const m = new THREE.Mesh(geo, zoneMaterials[zoneId]);
+        m.position.set(...pos);
+        if (rot) m.rotation.set(...rot);
+        m.castShadow = true;
+        m.receiveShadow = true;
+        m.userData.zone = zoneId;
+        parent.add(m);
+        zoneMeshes.push(m);
+        return m;
+      };
+
+      // 1. Sleek Dark-Charcoal Metal Seat-Rail Mounts
+      [-0.40, 0.40].forEach(x => {
+        const rail = new THREE.Mesh(new THREE.BoxGeometry(0.075, 0.065, 1.14), railMat);
+        rail.position.set(x, 0.04, 0.10);
+        rail.castShadow = true;
+        rail.receiveShadow = true;
+        seatGroup.add(rail);
+      });
+
+      // 2. Seat Base / Pan Frame (Zone: rear)
+      const panGeo = makeBevelExtrude(createRoundedRectShape(1.14, 1.04, 0.14), 0.13, 0.035, 0.035);
+      addZoneMesh(panGeo, 'rear', [0, 0.15, 0.08], [-Math.PI / 2, 0, 0]);
+
+      // 3. Center Seat Cushion (Zone: cushion) — 3 Quilted Panels + Curved Thigh Roll
+      const cushionZ = [-0.14, 0.10, 0.33];
+      cushionZ.forEach((zc, idx) => {
+        const panelGeo = makeBevelExtrude(createRoundedRectShape(0.64, 0.21, 0.045), 0.13, 0.025, 0.025);
+        addZoneMesh(panelGeo, 'cushion', [0, 0.29 + idx * 0.008, zc], [-Math.PI / 2 - 0.04, 0, 0]);
+        if (idx < 2) {
+          const groove = new THREE.Mesh(new THREE.BoxGeometry(0.62, 0.014, 0.016), stitchMat);
+          groove.position.set(0, 0.365 + idx * 0.008, zc + 0.12);
+          seatGroup.add(groove);
+        }
+      });
+      const thighRollGeo = new THREE.CylinderGeometry(0.085, 0.085, 0.64, 24);
+      thighRollGeo.rotateZ(Math.PI / 2);
+      addZoneMesh(thighRollGeo, 'cushion', [0, 0.31, 0.48], [0, 0, 0]);
+
+      // 4. Lower Side Bolsters (Zone: bolsters)
+      const lowerBolsterShape = new THREE.Shape();
+      lowerBolsterShape.moveTo(-0.42, 0.0);
+      lowerBolsterShape.lineTo(0.46, 0.0);
+      lowerBolsterShape.quadraticCurveTo(0.54, 0.02, 0.52, 0.13);
+      lowerBolsterShape.quadraticCurveTo(0.44, 0.22, 0.18, 0.24);
+      lowerBolsterShape.lineTo(-0.34, 0.26);
+      lowerBolsterShape.quadraticCurveTo(-0.46, 0.25, -0.44, 0.08);
+      lowerBolsterShape.closePath();
+
+      const lowerBolsterGeo = makeBevelExtrude(lowerBolsterShape, 0.19, 0.042, 0.042);
+      lowerBolsterGeo.rotateY(Math.PI / 2);
+      [-0.45, 0.45].forEach(x => {
+        addZoneMesh(lowerBolsterGeo, 'bolsters', [x, 0.33, 0.07], [0, 0, 0]);
+      });
+
+      // 5. Backrest Assembly
+      const backrestGroup = new THREE.Group();
+      backrestGroup.position.set(0, 0.35, -0.34);
+      backrestGroup.rotation.x = -0.18;
+      seatGroup.add(backrestGroup);
+
+      // 5a. Backrest Center Cushion (Zone: cushion) — 5 Sculpted Ribs
+      for (let i = 0; i < 5; i++) {
+        const yLocal = 0.16 + i * 0.215;
+        const ribGeo = makeBevelExtrude(createRoundedRectShape(0.62, 0.185, 0.04), 0.10, 0.024, 0.024);
+        addZoneMesh(ribGeo, 'cushion', [0, yLocal, 0.055], [0, 0, 0], backrestGroup);
+        if (i < 4) {
+          const stitch = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.014, 0.014), stitchMat);
+          stitch.position.set(0, yLocal + 0.108, 0.115);
+          backrestGroup.add(stitch);
+        }
+      }
+
+      // 5b. Upper Side Bolsters (Zone: bolsters)
+      const upperBolsterShape = new THREE.Shape();
+      upperBolsterShape.moveTo(-0.12, -0.56);
+      upperBolsterShape.lineTo(0.12, -0.56);
+      upperBolsterShape.quadraticCurveTo(0.14, 0.0, 0.095, 0.56);
+      upperBolsterShape.lineTo(-0.095, 0.56);
+      upperBolsterShape.quadraticCurveTo(-0.13, 0.0, -0.12, -0.56);
+      upperBolsterShape.closePath();
+
+      const upperBolsterGeo = makeBevelExtrude(upperBolsterShape, 0.19, 0.045, 0.045);
+      [-0.42, 0.42].forEach(x => {
+        const dir = Math.sign(x);
+        addZoneMesh(upperBolsterGeo, 'bolsters', [x, 0.62, 0.09], [0, -dir * 0.16, 0], backrestGroup);
+      });
+
+      // 5c. Upper Shoulder Bridge / Collar (Zone: bolsters)
+      const shoulderGeo = makeBevelExtrude(createRoundedRectShape(0.86, 0.16, 0.06), 0.16, 0.038, 0.038);
+      addZoneMesh(shoulderGeo, 'bolsters', [0, 1.22, 0.03], [0, 0, 0], backrestGroup);
+
+      // 5d. Rear Shell (Zone: rear)
+      const rearShellGeo = makeBevelExtrude(createRoundedRectShape(1.00, 1.22, 0.16), 0.10, 0.038, 0.038);
+      addZoneMesh(rearShellGeo, 'rear', [0, 0.64, -0.085], [0, 0, 0], backrestGroup);
+
+      // 5e. Headrest Assembly (Zone: headrest)
+      [-0.14, 0.14].forEach(x => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.26, 16), chromeMat);
+        post.position.set(x, 1.38, 0.01);
+        post.castShadow = true;
+        backrestGroup.add(post);
+      });
+
+      const headShape = new THREE.Shape();
+      headShape.moveTo(-0.27, -0.17);
+      headShape.lineTo(0.27, -0.17);
+      headShape.quadraticCurveTo(0.30, -0.15, 0.25, 0.14);
+      headShape.quadraticCurveTo(0.22, 0.18, 0.0, 0.18);
+      headShape.quadraticCurveTo(-0.22, 0.18, -0.25, 0.14);
+      headShape.quadraticCurveTo(-0.30, -0.15, -0.27, -0.17);
+      headShape.closePath();
+
+      const headGeo = makeBevelExtrude(headShape, 0.16, 0.045, 0.045);
+      addZoneMesh(headGeo, 'headrest', [0, 1.62, 0.04], [0.14, 0, 0], backrestGroup);
+
+      seatScene.add(seatGroup);
+
+      // Raycasting for Click Selection
+      raycaster = new THREE.Raycaster();
+      mouseVec = new THREE.Vector2();
+      seatRenderer.domElement.addEventListener('pointerdown', (e) => {
+        const rect = seatRenderer.domElement.getBoundingClientRect();
+        mouseVec.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+        mouseVec.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
+        raycaster.setFromCamera(mouseVec, seatCamera);
+        const hits = raycaster.intersectObjects(zoneMeshes);
+        if (hits.length > 0) selectSeatZone(hits[0].object.userData.zone);
+      });
+
+      animateSeat();
+    }
+
+    function animateSeat() {
+      requestAnimationFrame(animateSeat);
+      if (seatControls) seatControls.update();
+      if (seatRenderer && seatScene && seatCamera) seatRenderer.render(seatScene, seatCamera);
+    }
+
+    function handleSeatResize() {
+      const container = document.getElementById('seat-3d-container');
+      if (!container || !seatRenderer || !seatCamera || container.clientWidth === 0) return;
+      seatCamera.aspect = container.clientWidth / 390;
+      seatCamera.updateProjectionMatrix();
+      seatRenderer.setSize(container.clientWidth, 390);
+    }
+
+    function setSeatCamera(view) {
+      if (!seatCamera || !seatControls) return;
+      seatControls.autoRotate = false;
+      if (view === 'front') seatCamera.position.set(0, 1.35, 4.1);
+      if (view === 'side') seatCamera.position.set(4.1, 1.35, 0.2);
+      if (view === 'rear') seatCamera.position.set(0.4, 1.45, -4.0);
+      seatControls.update();
+    }
+
+    function toggleSeatAutoRotate() {
+      if (!seatControls) return;
+      seatControls.autoRotate = !seatControls.autoRotate;
+    }
+
+    function selectSeatZone(zoneId) {
+      selectedZone = zoneId;
+      document.querySelectorAll('.zbtn').forEach(b => {
+        const act = b.id === 'zbtn-' + zoneId;
+        b.className = act
+          ? 'zbtn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-left transition'
+          : 'zbtn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-left transition';
+      });
+      updateDSS();
+    }
+
+    let isoChart = null;
+    function updateDSS() {
+      const ctrl = getDSSControls();
+      document.getElementById('val-comfort').textContent = ctrl.comfort;
+      document.getElementById('val-mech').textContent = ctrl.mech;
+      document.getElementById('val-co2').textContent = ctrl.co2;
+      document.getElementById('val-rec').textContent = ctrl.rec;
+
+      ['cushion', 'bolsters', 'headrest', 'rear'].forEach(zId => {
+        const win = computeZoneRanking(zId, ctrl)[0].material;
+        const lbl = document.getElementById('zmat-' + zId);
+        if (lbl) lbl.textContent = win.name[currentLang];
+        if (zId === selectedZone) {
+          document.getElementById('hover-zone-text').textContent = `${ZONES[zId][currentLang]} → ${win.name[currentLang]}`;
+          document.getElementById('hover-zone-dot').style.background = win.hex;
+        }
+      });
+
+      const ranks = computeZoneRanking(selectedZone, ctrl);
+      document.getElementById('zone-rank-title').textContent = `${ZONES[selectedZone][currentLang]} — Uncapped MCDA Score`;
+      document.getElementById('zone-ranking-list').innerHTML = ranks.map((r, i) => `
+        <div class="p-2.5 rounded-xl border ${i === 0 ? 'border-cognac bg-amber-50' : 'border-warmborder bg-ivory'} flex items-center justify-between text-xs">
+          <div class="flex items-center gap-2">
+            <span class="w-3 h-3 rounded-full shrink-0" style="background:${r.material.hex}"></span>
+            <span class="font-bold text-espresso">${r.material.name[currentLang]}</span>
+          </div>
+          ${r.excluded
+            ? `<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-bold text-[11px]">Excluded (30k Flex Gate)</span>`
+            : `<span class="font-extrabold ${i === 0 ? 'text-cognac' : 'text-warmgray'}">${r.score.toFixed(1)} pts</span>`
+          }
+        </div>
+      `).join('');
+
+      applyAgingTo3DSeat();
+      renderISOBenchmarkChart();
+    }
+
+    function renderISOBenchmarkChart() {
+      const ctx = document.getElementById('iso-benchmark-chart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      if (isoChart) isoChart.destroy();
+      isoChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Tensile', 'Tear', 'Breathability (WVP)', 'Flex (>200k)'],
+          datasets: [
+            { label: 'Genuine Leather', data: [100, 100, 100, 100], backgroundColor: '#9C4A1A', borderRadius: 4 },
+            { label: 'Engineered PU', data: [65, 38, 24, 100], backgroundColor: '#2E5266', borderRadius: 4 },
+            { label: 'Desserto Bio-PU', data: [52, 28, 20, 15], backgroundColor: '#6B705C', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, max: 110, ticks: { font: { size: 10 } } }, x: { ticks: { font: { size: 10 } } } },
+          plugins: { legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 10 } } }
+        }
+      });
+    }
+
+    // Aging Simulator Controls
+    function toggleAgingPlay() {
+      agingPlaying = !agingPlaying;
+      const btn = document.getElementById('btn-aging-play');
+      if (agingPlaying) {
+        if (agingYear >= 10) { agingYear = 0; document.getElementById('aging-slider').value = 0; }
+        btn.innerHTML = `<i class="fa-solid fa-pause" aria-hidden="true"></i><span>${currentLang === 'tr' ? 'Duraklat' : 'Pause'}</span>`;
+        agingTimer = setInterval(() => {
+          agingYear = Math.min(10, +(agingYear + 0.5).toFixed(1));
+          document.getElementById('aging-slider').value = agingYear;
+          updateAgingSim();
+          if (agingYear >= 10) toggleAgingPlay();
+        }, 380);
+      } else {
+        clearInterval(agingTimer);
+        btn.innerHTML = `<i class="fa-solid fa-play" aria-hidden="true"></i><span>${currentLang === 'tr' ? 'Oynat' : 'Play'}</span>`;
+      }
+    }
+
+    function resetAgingSim() {
+      if (agingPlaying) toggleAgingPlay();
+      agingYear = 0;
+      document.getElementById('aging-slider').value = 0;
+      updateAgingSim();
+    }
+
+    function updateAgingSim() {
+      agingYear = parseFloat(document.getElementById('aging-slider').value);
+      const isTR = currentLang === 'tr';
+      const yrLbl = isTR ? `${agingYear}. Yıl` : `Year ${agingYear}`;
+      document.getElementById('aging-val-label').textContent = yrLbl;
+      document.getElementById('aging-badge-text').textContent = agingYear === 0
+        ? (isTR ? '0. Yıl (Fabrika Çıkışı)' : 'Year 0 (Factory New)') : yrLbl;
+      applyAgingTo3DSeat();
+    }
+
+    function applyAgingTo3DSeat() {
+      if (!zoneMaterials.cushion) return;
+      const ctrl = getDSSControls();
+      const t = agingYear / 10;
+      const isTR = currentLang === 'tr';
+      let activeMsg = '';
+      const perZoneStatuses = [];
+
+      ['cushion', 'bolsters', 'headrest', 'rear'].forEach(zId => {
+        const win = computeZoneRanking(zId, ctrl)[0].material;
+        const mat = zoneMaterials[zId];
+        const isStaticZone = (zId === 'headrest' || zId === 'rear');
+
+        if (mat.map && mat.map !== _baseGrainTex) mat.map.dispose();
+        if (mat.bumpMap && mat.bumpMap !== _baseGrainTex) mat.bumpMap.dispose();
+
+        const { mapTex, bumpTex } = createAgedMaterialTextures(win.id, win.hex, agingYear, ctrl.qa, zId);
+        mat.color.setHex(0xffffff);
+        mat.map = mapTex;
+        mat.bumpMap = bumpTex;
+
+        let shortStatus = isTR ? 'Sağlam' : 'Intact';
+        let statusTone = 'bg-white border-warmborder text-espresso';
+
+        if (win.id === 'leather') {
+          mat.roughness = Math.max(0.42, 0.56 - t * 0.14);
+          mat.bumpScale = 0.008 + t * 0.006;
+          shortStatus = agingYear >= 4 ? (isTR ? 'Sıcak Patina (Sağlam)' : 'Warm Patina (Intact)') : (isTR ? 'Fabrika Yeni' : 'Factory New');
+          statusTone = 'bg-emerald-50 border-emerald-200 text-sage';
+          if (zId === selectedZone) {
+            activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ${agingYear >= 4 ? (isTR ? 'Doğal sıcak patina gelişir; çatlama veya soyulma yok.' : 'Develops warm natural patina with zero cracking or peeling.') : (isTR ? 'Nefes alan sağlam kolajen doku.' : 'Factory-fresh breathable collagen grain.')}`;
+          }
+        } else if (isStaticZone) {
+          mat.roughness = 0.48 + t * 0.14;
+          mat.bumpScale = 0.007;
+          shortStatus = agingYear >= 6 ? (isTR ? 'Hafif UV Matlaşma' : 'Subtle UV Dulling') : (isTR ? 'Statik / Sağlam' : 'Static / Intact');
+          if (zId === selectedZone) {
+            activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ${isTR ? 'Düşük bükülme bölgesi — 10. yılda yalnızca hafif UV matlaşması; soyulma yok.' : 'Low-flex static zone — only subtle UV matte dulling by Year 10, never heavy peeling.'}`;
+          }
+        } else if (win.id === 'pu') {
+          if (!ctrl.qa && agingYear >= 5) {
+            const sev = Math.min(1, (agingYear - 4.5) / 5.5);
+            mat.roughness = 0.66 + sev * 0.24;
+            mat.bumpScale = 0.022 + sev * 0.026;
+            shortStatus = isTR ? '⚠️ Hidroliz Mikro-Çatlak!' : '⚠️ Micro-Crazing!';
+            statusTone = 'bg-red-50 border-red-200 text-red-800';
+            if (zId === selectedZone) {
+              activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ⚠️ ${isTR ? 'Kalite Kapısı KAPALI — 5. yıldan sonra ince ağsı hidroliz mikro-çatlakları ve matlaşma!' : 'Quality Gates OFF — fine spiderweb hydrolysis micro-crazing and matte haze past Year 5!'}`;
+            }
+          } else if (agingYear >= 7.5) {
+            mat.roughness = 0.56;
+            mat.bumpScale = 0.011;
+            shortStatus = isTR ? 'Hafif Aşınma / Kırışma' : 'Mild Creasing';
+            statusTone = 'bg-amber-50 border-amber-200 text-cognac';
+            if (zId === selectedZone) {
+              activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ${isTR ? 'Kalite Kapısı AÇIK — 7,5–10. yıllarda yalnızca hafif iniş-biniş kırışması.' : 'Quality Gates ON — subtle bolster scuffing/creasing only at Years 7.5–10.'}`;
+            }
+          } else {
+            mat.roughness = 0.46; mat.bumpScale = 0.007;
+            if (zId === selectedZone) {
+              activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ${isTR ? 'Yüzey bütünlüğü korunur.' : 'Surface integrity maintained.'}`;
+            }
+          }
+        } else if (win.id === 'desserto' && agingYear >= 3) {
+          mat.roughness = 0.80; mat.bumpScale = 0.038;
+          shortStatus = isTR ? '⚠️ 30k Bükülme Çatlağı!' : '⚠️ 30k Flex Cracks!';
+          statusTone = 'bg-red-50 border-red-200 text-red-800';
+          if (zId === selectedZone) {
+            activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ⚠️ ${isTR ? '30.000 bükülme sınırı aşıldı — yoğun çatlaklar!' : 'Exceeds 30,000 flex-cycle limit — dense jagged flex cracks exposing pale backing!'}`;
+          }
+        } else {
+          mat.roughness = 0.46; mat.bumpScale = 0.007;
+          if (zId === selectedZone) {
+            activeMsg = `<strong>${ZONES[zId][currentLang]} (${win.name[currentLang]}):</strong> ${isTR ? 'Yüzey bütünlüğü korunur.' : 'Surface integrity maintained.'}`;
+          }
+        }
+
+        mat.needsUpdate = true;
+        perZoneStatuses.push(`
+          <div class="px-2.5 py-1.5 rounded-lg border ${statusTone} flex items-center justify-between gap-2">
+            <span class="font-bold truncate">${ZONES[zId][currentLang].split(' ')[0]}:</span>
+            <span class="font-semibold truncate">${shortStatus}</span>
+          </div>
+        `);
+      });
+
+      document.getElementById('aging-per-zone-bar').innerHTML = perZoneStatuses.join('');
+      document.getElementById('aging-summary-banner').innerHTML = activeMsg;
+
+      const qaTipBtn = document.getElementById('btn-aging-qa-tip');
+      if (qaTipBtn) {
+        qaTipBtn.innerHTML = ctrl.qa
+          ? `<i class="fa-solid fa-flask-vial mr-1"></i><span>${isTR ? 'Kalite Kapısını Kapat (Hidrolizi Gör)' : 'Test Quality Gates OFF (Hydrolysis)'}</span>`
+          : `<i class="fa-solid fa-shield-check mr-1"></i><span>${isTR ? 'Kalite Kapısını Aç (Korumalı)' : 'Turn Quality Gates ON (Protected)'}</span>`;
+        qaTipBtn.className = ctrl.qa
+          ? 'px-3 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 border border-amber-300 text-cognac text-[11px] font-bold transition whitespace-nowrap'
+          : 'px-3 py-2 rounded-xl bg-red-100 hover:bg-red-200 border border-red-300 text-red-800 text-[11px] font-bold transition whitespace-nowrap';
+      }
+    }
+
+    function toggleQualityGateFromAging() {
+      const cb = document.getElementById('gate-qa');
+      cb.checked = !cb.checked;
+      if (!cb.checked && agingYear < 6) {
+        agingYear = 8;
+        document.getElementById('aging-slider').value = 8;
+      }
+      selectSeatZone('bolsters');
+      updateAgingSim();
+    }
+
+    function printOEMSpec() {
+      const ctrl = getDSSControls();
+      const rows = ['cushion', 'bolsters', 'headrest', 'rear'].map(z => {
+        const win = computeZoneRanking(z, ctrl)[0];
+        return `<tr><td class="p-2 border font-bold">${ZONES[z].en}</td><td class="p-2 border">${win.material.name.en}</td><td class="p-2 border font-mono">${win.score.toFixed(1)} pts</td></tr>`;
+      }).join('');
+      openModal('Printable OEM Seat Material Specification', `
+        <p class="text-xs text-warmgray">Generated from SeatMat DSS 3D · Modified Tara: ${ctrl.tara ? 'ON' : 'OFF'} · Quality Gates: ${ctrl.qa ? 'ON' : 'OFF'} · 30k Flex Gate: ${ctrl.flex ? 'ON' : 'OFF'}</p>
+        <table class="w-full text-xs border-collapse border mt-2">
+          <thead class="bg-stone-100"><tr><th class="p-2 border text-left">Seat Zone</th><th class="p-2 border text-left">Assigned Material</th><th class="p-2 border text-left">MCDA Score</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table>
+        <button onclick="window.print()" class="mt-4 px-4 py-2 rounded-xl bg-espresso text-white text-xs font-bold"><i class="fa-solid fa-print mr-1.5"></i>Print Page</button>
+      `);
+    }
+
+    // =========================================================================
+    // 5. TAB 2: LCA & MODIFIED TARA SIMULATOR (UPGRADED FROM BU IYI 2)
+    // =========================================================================
+    let lcaBarChart = null, taraCodChart = null;
+
+    function setAllocPreset(val) {
+      document.getElementById('alloc-slider').value = val;
+      updateLCACharts();
+    }
+
+    function updateLCACharts() {
+      const alloc = parseFloat(document.getElementById('alloc-slider').value);
+      const scenB = document.getElementById('scen-b').checked;
+      const scenC = document.getElementById('scen-c').checked;
+      document.getElementById('alloc-val').textContent = alloc.toFixed(2) + '%';
+
+      const farm = 15.03 * (alloc / 1.82);
+      let chem = 4.03, trans = 1.32, elec = 0.84, other = 0.78;
+      if (scenB) elec *= 0.10;
+      if (scenC) chem *= 0.65;
+      const total = farm + chem + trans + elec + other;
+      const rawPct = total > 0 ? (farm / total) * 100 : 0;
+
+      document.getElementById('kpi-leather-co2').textContent = total.toFixed(1);
+      document.getElementById('kpi-raw-share').textContent = rawPct.toFixed(1) + '%';
+      document.getElementById('kpi-farm-kg').textContent = `${farm.toFixed(2)} kg CO₂e/kg`;
+
+      const ctx = document.getElementById('lca-bar-chart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      if (lcaBarChart) lcaBarChart.destroy();
+      lcaBarChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Cow Leather (Live)', 'PU Synthetic Ref.'],
+          datasets: [
+            { label: 'Upstream Farm', data: [farm, 0], backgroundColor: '#9C4A1A' },
+            { label: 'Chemicals / Polymer', data: [chem, 7.2], backgroundColor: '#2E5266' },
+            { label: 'Energy, Transport & Other', data: [trans + elec + other, 2.6], backgroundColor: '#94A3B8' }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { x: { stacked: true }, y: { stacked: true, title: { display: true, text: 'kg CO₂e / kg' } } },
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+    }
+
+    function setTaraMode(mode) {
+      taraMode = mode;
+      document.getElementById('btn-tara-conv').className = mode === 'conv'
+        ? 'py-2 px-3 rounded-lg text-xs font-bold bg-espresso text-white shadow-sm transition'
+        : 'py-2 px-3 rounded-lg text-xs font-semibold text-espresso transition';
+      document.getElementById('btn-tara-mod').className = mode === 'tara'
+        ? 'py-2 px-3 rounded-lg text-xs font-bold bg-sage text-white shadow-sm transition'
+        : 'py-2 px-3 rounded-lg text-xs font-semibold text-espresso transition';
+
+      document.getElementById('kpi-pre-cod').textContent = mode === 'tara' ? '25,560' : '32,550';
+      document.getElementById('badge-pre-cod').textContent = mode === 'tara' ? '−21.5% COD' : 'Baseline';
+      document.getElementById('badge-pre-cod').className = mode === 'tara'
+        ? 'inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-sage'
+        : 'inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-stone-200 text-espresso';
+      document.getElementById('kpi-ret-cod').textContent = mode === 'tara' ? '29,852' : '35,120';
+      document.getElementById('badge-ret-cod').textContent = mode === 'tara' ? '−15.0% COD' : 'Baseline';
+      document.getElementById('badge-ret-cod').className = mode === 'tara'
+        ? 'inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-100 text-sage'
+        : 'inline-block mt-1 text-[10px] font-bold px-2 py-0.5 rounded bg-stone-200 text-espresso';
+      document.getElementById('kpi-ss').textContent = mode === 'tara' ? '−12–15%' : 'Baseline';
+      updateCODChart();
+    }
+
+    function updateCODChart() {
+      const ctx = document.getElementById('tara-cod-chart');
+      if (!ctx || typeof Chart === 'undefined') return;
+      if (taraCodChart) taraCodChart.destroy();
+      taraCodChart = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels: ['Pre-Tanning Bath', 'Retanning Bath'],
+          datasets: [
+            { label: 'Glutaraldehyde (Wet-White)', data: [32550, 35120], backgroundColor: '#94A3B8', borderRadius: 6 },
+            { label: 'Modified Tara (40–50 µm)', data: [25560, 29852], backgroundColor: '#2D6A4F', borderRadius: 6 }
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: false,
+          scales: { y: { beginAtZero: true, title: { display: true, text: 'mg O₂/L' } } },
+          plugins: { legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } } }
+        }
+      });
+    }
+
+    // =========================================================================
+    // 6. TAB 3: HEURISTIC SURFACE SCREENING (DETERMINISTIC PIXEL ANALYSIS)
+    // =========================================================================
+    function loadSeededDemo(type) {
+      currentDemoId = type;
+      document.querySelectorAll('.demo-btn').forEach(b => {
+        const act = b.id === 'demo-btn-' + type;
+        b.className = act
+          ? 'demo-btn p-2.5 rounded-xl border-2 border-cognac bg-amber-50 text-xs font-bold text-espresso transition'
+          : 'demo-btn p-2.5 rounded-xl border border-warmborder bg-ivory hover:bg-stone-200 text-xs font-semibold text-espresso transition';
+      });
+
+      const canvas = document.getElementById('vision-canvas');
+      const ctx = canvas.getContext('2d');
+      const w = canvas.width, h = canvas.height;
+      const rng = mulberry32(type === 'hydrolysis' ? 1001 : type === 'crocking' ? 2002 : 3003);
+
+      if (type === 'hydrolysis') {
+        ctx.fillStyle = '#36393f'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 65; i++) {
+          ctx.fillStyle = `rgba(242,245,248,${0.35 + rng() * 0.45})`;
+          ctx.beginPath(); ctx.arc(rng() * w, rng() * h, 6 + rng() * 18, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.strokeStyle = '#0c0c0d'; ctx.lineWidth = 2.4;
+        for (let k = 0; k < 28; k++) {
+          let x = rng() * w, y = rng() * h;
+          ctx.beginPath(); ctx.moveTo(x, y);
+          for (let s = 0; s < 6; s++) { x += (rng() - 0.5) * 60; y += (rng() - 0.5) * 45; ctx.lineTo(x, y); }
+          ctx.stroke();
+        }
+      } else if (type === 'crocking') {
+        ctx.fillStyle = '#e8dfd1'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 40; i++) {
+          ctx.fillStyle = i % 2 === 0 ? `rgba(42,78,132,${0.25 + rng() * 0.35})` : `rgba(145,52,38,${0.2 + rng() * 0.3})`;
+          ctx.beginPath(); ctx.ellipse(rng() * w, rng() * h, 22 + rng() * 40, 8 + rng() * 16, rng() * 3, 0, Math.PI * 2); ctx.fill();
+        }
+      } else {
+        ctx.fillStyle = '#8b451c'; ctx.fillRect(0, 0, w, h);
+        for (let i = 0; i < 4200; i++) {
+          const d = Math.floor((rng() - 0.5) * 28);
+          ctx.fillStyle = `rgb(${139 + d},${69 + Math.floor(d * 0.6)},${28 + Math.floor(d * 0.4)})`;
+          ctx.fillRect(rng() * w, rng() * h, 2.5, 2.5);
+        }
+      }
+      runPixelScreening();
+    }
+
+    function handleUserImageUpload(e) {
+      const file = e.target.files[0];
+      if (!file) return;
+      const img = new Image();
+      img.onload = () => {
+        const canvas = document.getElementById('vision-canvas');
+        const ctx = canvas.getContext('2d');
+        ctx.clearRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        runPixelScreening();
+      };
+      img.src = URL.createObjectURL(file);
+    }
+
+    function runPixelScreening() {
+      const canvas = document.getElementById('vision-canvas');
+      const ctx = canvas.getContext('2d');
+      const { width: w, height: h } = canvas;
+      const data = ctx.getImageData(0, 0, w, h).data;
+
+      let edges = 0, brightWhite = 0, warmOrganic = 0;
+      let rSum = 0, gSum = 0, bSum = 0, n = w * h;
+      let chromaVar = 0;
+
+      for (let y = 1; y < h - 1; y++) {
+        for (let x = 1; x < w - 1; x++) {
+          const i = (y * w + x) * 4;
+          const r = data[i], g = data[i + 1], b = data[i + 2];
+          const lum = 0.299 * r + 0.587 * g + 0.114 * b;
+          const lumR = 0.299 * data[i + 4] + 0.587 * data[i + 5] + 0.114 * data[i + 6];
+          const lumD = 0.299 * data[i + w * 4] + 0.587 * data[i + w * 4 + 1] + 0.114 * data[i + w * 4 + 2];
+
+          if (Math.abs(lum - lumR) + Math.abs(lum - lumD) > 36) edges++;
+          if (r > 200 && g > 200 && b > 200) brightWhite++;
+          if (r > g && g > b && Math.abs(lum - lumR) > 6 && Math.abs(lum - lumR) < 28) warmOrganic++;
+          rSum += r; gSum += g; bSum += b;
+        }
+      }
+      const rMean = rSum / n, gMean = gSum / n, bMean = bSum / n;
+      for (let i = 0; i < data.length; i += 16) {
+        chromaVar += Math.abs(data[i] - rMean) + Math.abs(data[i + 1] - gMean) + Math.abs(data[i + 2] - bMean);
+      }
+      chromaVar = chromaVar / (n / 4);
+
+      const edgePct = (edges / n) * 100;
+      const bloomPct = (brightWhite / n) * 100;
+      const grainIdx = (warmOrganic / n) * 100;
+
+      document.getElementById('m-edge').textContent = edgePct.toFixed(2) + '%';
+      document.getElementById('m-bloom').textContent = bloomPct.toFixed(2) + '%';
+      document.getElementById('m-chroma').textContent = chromaVar.toFixed(1);
+      document.getElementById('m-grain').textContent = grainIdx.toFixed(1);
+
+      const badge = document.getElementById('vision-verdict-badge');
+      let rule = '', diag = '', test = '';
+
+      if (bloomPct > 5.0 || edgePct > 5.5) {
+        badge.textContent = 'REJECT';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-red-100 text-red-800';
+        rule = `White-Blooming (${bloomPct.toFixed(1)}% > 5.0%) OR Edge/Crack Density (${edgePct.toFixed(1)}% > 5.5%)`;
+        diag = 'Surface shows high-contrast cracking and/or white blooming consistent with PU hydrolysis degradation (Rodríguez Salinas & Ferrazza, 2024).';
+        test = 'ACT Accelerated Heat-Humidity Hydrolysis & Coating Adhesion Test.';
+      } else if (chromaVar > 42 && grainIdx < 18) {
+        badge.textContent = 'CONDITIONAL';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-900';
+        rule = `Chromatic Stain Variance (${chromaVar.toFixed(1)} > 42.0) with low organic grain (${grainIdx.toFixed(1)})`;
+        diag = 'Irregular pigment transfer patches detected; indicates potential dry/wet crocking fastness risk.';
+        test = 'ACT Wet & Dry Crocking (Color Transfer) Fastness Verification.';
+      } else {
+        badge.textContent = 'PASS';
+        badge.className = 'px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800';
+        rule = `Low Blooming (${bloomPct.toFixed(1)}%), Low Crack Density (${edgePct.toFixed(1)}%), Uniform Grain (${grainIdx.toFixed(1)})`;
+        diag = 'Surface appears structurally intact with uniform micro-grain distribution and no visible hydrolysis or crocking defects.';
+        test = 'Proceed to baseline ISO 3376 (Tensile), ISO 3377-1 (Tear), and ISO 14268 (WVP).';
+      }
+
+      document.getElementById('v-rule').textContent = rule;
+      document.getElementById('v-diag').textContent = diag;
+      document.getElementById('v-test').textContent = test;
+    }
+
+    // =========================================================================
+    // 7. TAB 4: TACTILE COMFORT & KES-FB PREDICTOR (3 CHARTS)
+    // =========================================================================
+    let comfortRadarChart = null, sensoryMapChart = null, wardClusterChart = null;
+
+    function setComfortPreset(key) {
+      const p = {
+        nappa: [1.6, 7.0, 0.9, 5.1, 1.2],
+        tara: [2.1, 8.5, 1.1, 4.6, 1.3],
+        softpu: [1.9, 10.5, 1.2, 1.1, 1.1],
+        desserto: [3.2, 15.0, 1.8, 0.9, 1.4],
+        heavy: [4.4, 22.0, 2.9, 0.5, 1.9]
+      }[key];
+      ['k-smd', 'k-g', 'k-b', 'k-wvp', 'k-t'].forEach((id, i) => document.getElementById(id).value = p[i]);
+      updateComfortModel();
+    }
+
+    function updateComfortModel() {
+      const smd = +document.getElementById('k-smd').value;
+      const g = +document.getElementById('k-g').value;
+      const b = +document.getElementById('k-b').value;
+      const wvp = +document.getElementById('k-wvp').value;
+      const thick = +document.getElementById('k-t').value;
+
+      document.getElementById('kv-smd').textContent = smd.toFixed(1);
+      document.getElementById('kv-g').textContent = g.toFixed(1);
+      document.getElementById('kv-b').textContent = b.toFixed(1);
+      document.getElementById('kv-wvp').textContent = wvp.toFixed(1);
+      document.getElementById('kv-t').textContent = thick.toFixed(1);
+
+      const pref = Math.max(1.0, Math.min(7.0, 6.849 - 0.621 * smd - 0.082 * g));
+      const smoothScore = Math.max(0, Math.min(100, (6.0 - smd) / 5.5 * 100));
+      const suppleScore = Math.max(0, Math.min(100, (28.0 - g) / 26.0 * 100));
+      const drapeScore = Math.max(0, Math.min(100, (4.0 - b) / 3.8 * 100));
+      const wvpNorm = Math.max(0, Math.min(100, (wvp / 5.5) * 100));
+      const tti = (pref / 7.0) * 65 + (wvpNorm / 100) * 35;
+
+      const clusterIdx = g < 9.5 ? 0 : (g > 16.5 || b > 2.0 ? 2 : 1);
+      const clusterNames = ['Cluster I (Soft/Thin)', 'Cluster II (Medium/Flex)', 'Cluster III (Rigid/Thick)'];
+
+      document.getElementById('out-pref').textContent = pref.toFixed(2);
+      document.getElementById('out-tti').textContent = tti.toFixed(1);
+      document.getElementById('out-cluster').textContent = clusterNames[clusterIdx].split(' ')[0] + ' ' + clusterNames[clusterIdx].split(' ')[1];
+
+      // 1. Radar Chart
+      const rCtx = document.getElementById('comfort-radar-chart');
+      if (rCtx && typeof Chart !== 'undefined') {
+        if (comfortRadarChart) comfortRadarChart.destroy();
+        comfortRadarChart = new Chart(rCtx, {
+          type: 'radar',
+          data: {
+            labels: ['Smoothness (1/SMD)', 'Suppleness (1/G)', 'Drape (1/B)', 'Breathability (WVP)', 'Thinness'],
+            datasets: [
+              { label: 'Configured Material', data: [smoothScore, suppleScore, drapeScore, wvpNorm, Math.max(0, (2.6 - thick) / 1.9 * 100)], backgroundColor: 'rgba(156,74,26,0.22)', borderColor: '#9C4A1A', borderWidth: 2 },
+              { label: 'Ideal Seat Cushion', data: [80, 78, 82, 90, 72], backgroundColor: 'rgba(45,106,79,0.12)', borderColor: '#2D6A4F', borderDash: [5, 4], borderWidth: 2 }
+            ]
+          },
+          options: { responsive: true, maintainAspectRatio: false, scales: { r: { beginAtZero: true, max: 100 } }, plugins: { legend: { position: 'bottom' } } }
+        });
+      }
+
+      // 2. 2D Sensory Perceptual Map (Faye et al., 2006)
+      const mCtx = document.getElementById('sensory-map-chart');
+      if (mCtx && typeof Chart !== 'undefined') {
+        const curX = Math.max(-95, Math.min(95, ((smoothScore + suppleScore) / 2 - 50) * 1.9));
+        const curY = Math.max(-95, Math.min(95, (wvpNorm - 48) * 1.8));
+        if (sensoryMapChart) sensoryMapChart.destroy();
+        sensoryMapChart = new Chart(mCtx, {
+          type: 'scatter',
+          data: {
+            datasets: [
+              { label: 'Group 1: Grained / Synthetic', data: [{ x: -42, y: -38 }], backgroundColor: 'rgba(46,82,102,0.55)', pointRadius: 12 },
+              { label: 'Group 2: Hard / Rustic Leather', data: [{ x: -58, y: 58 }], backgroundColor: 'rgba(180,83,9,0.55)', pointRadius: 12 },
+              { label: 'Group 3: Smooth / Velvety', data: [{ x: 64, y: 42 }], backgroundColor: 'rgba(45,106,79,0.55)', pointRadius: 12 },
+              { label: '★ Current Material', data: [{ x: curX, y: curY }], backgroundColor: '#9C4A1A', borderColor: '#1E1B18', borderWidth: 2, pointRadius: 10, pointStyle: 'star' }
+            ]
+          },
+          options: {
+            responsive: true, maintainAspectRatio: false,
+            scales: {
+              x: { min: -100, max: 100, title: { display: true, text: 'Rigid / Rough  ←  →  Soft / Velvety', font: { size: 11, weight: 'bold' } } },
+              y: { min: -100, max: 100, title: { display: true, text: 'Plastic / Cold  ←  →  Natural / Rustic', font: { size: 11, weight: 'bold' } } }
+            },
+            plugins: { legend: { position: 'bottom', labels: { font: { size: 10 }, boxWidth: 10 } } }
+          }
+        });
+      }
+
+      // 3. Ward's Cluster Preference Bar Chart (Roh et al., 2013)
+      const wCtx = document.getElementById('ward-cluster-chart');
+      if (wCtx && typeof Chart !== 'undefined') {
+        if (wardClusterChart) wardClusterChart.destroy();
+        wardClusterChart = new Chart(wCtx, {
+          type: 'bar',
+          data: {
+            labels: ['Cluster I\n(Soft/Thin)', 'Cluster II\n(Medium/Flex)', 'Cluster III\n(Rigid/Thick)'],
+            datasets: [{ data: [5.4, 4.7, 3.3], backgroundColor: [0, 1, 2].map(i => i === clusterIdx ? '#9C4A1A' : '#CBD5E1'), borderRadius: 6 }]
+          },
+          options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 7 } }, plugins: { legend: { display: false } } }
+        });
+        document.getElementById('ward-active-note').innerHTML = `<strong>Active Cluster:</strong> ${clusterNames[clusterIdx]}. Roh et al. (2013) showed softer, more flexible structures (Clusters I–II) achieve the highest tactile preference.`;
+      }
+    }
+
+    // =========================================================================
+    // 8. TAB 5: QR DIGITAL PRODUCT PASSPORT
+    // =========================================================================
+    const SWATCHES = {
+      'SW-01': {
+        title: 'Modified Tara Full-Grain Leather',
+        buyer: 'Best for the center seat cushion where your back and thighs sit. Breathes 4.2× better than synthetic leather, resists tearing, and is tanned with plant-derived Tara instead of glutaraldehyde.',
+        lca: 'Plant-derived Modified Tara cuts pre-tanning COD by 21.5% (32,550 → 25,560 mg O₂/L) and retanning COD by 15.0% vs. conventional glutaraldehyde (Ollé et al., 2016). Eliminates Basic Chromium Sulfate (89.9% of tanning-step chemical CO₂e, Liu et al., 2025). Upstream farm GWP (~68.4% at Brugnoli 2025\'s 1.82% baseline vs. 3.50% PEFCR) requires traceable hides.',
+        gates: 'Meets Ollé et al. (2016) Table VIII automotive upholstery tests: 259.9 N tensile (Min 100 N), 107.1 N/mm tear (Min 40 N/mm), 46.7% elongation, 3.0 mm softness.',
+        elv: 'Metal-free collagen matrix eliminates Cr(VI) landfill hazard; suitable for industrial collagen hydrolysis recovery or controlled biodegradation with zero microplastic shedding.'
+      },
+      'SW-02': {
+        title: 'Engineered PU Bolster Grade (Woven/Nonwoven Backing)',
+        buyer: 'Ideal for high-friction side bolsters that rub every time you enter or exit the car. Strong directional tensile strength when paired with a woven/knitted polyester backing.',
+        lca: 'Avoids upstream cattle farm allocation, lowering cradle-to-gate CO₂e, though still relies on fossil-derived polyurethane chemistry unless bio-polyols are specified.',
+        gates: 'Mandatory ACT accelerated heat-humidity hydrolysis resistance, wet & dry crocking fastness, and dual-axis tensile/tear verification (Rahimi & Ahmadi, 2020; Sudha et al., 2009).',
+        elv: 'Standard permanently glued PU + textile stacks resist mechanical separation. Requires transition to mono-material rPES backing for circular recovery.'
+      },
+      'SW-03': {
+        title: 'Hydrolysis-Resistant Vegan EV Trim (rPES + DecPU)',
+        buyer: 'Designed for EV interiors, headrests, and steering wheels where low carbon footprint and animal-free materials are top priorities—engineered to actually be recyclable at end-of-life.',
+        lca: 'Aligns with OEM vegan climate targets (BMW Group 2022 reports ~85% lower steering-wheel CO₂e vs. leather reference) while replacing PU foam with recycled polyester (rPES) Multiknit.',
+        gates: 'Must pass cabin heat-humidity hydrolysis aging and wet/dry crocking fastness before OEM seat release.',
+        elv: 'Sousa et al. (2026) Two-Stage Protocol: (1) Physicochemical Acetone bath detaches rPES Multiknit; (2) Biological Cutinase SJ30 (E.C. 3.1.1.74) enzyme separates Decorative PU coating from rPES knit fabric with preserved FTIR & mechanical integrity.'
+      },
+      'SW-04': {
+        title: 'Bio-Based Cactus / Desserto Decorative Trim',
+        buyer: 'Great for non-flexing door inserts and dashboard accents with a plant-inspired story—but excluded from main seat cushions because it cracks early under repeated sitting.',
+        lca: 'Contains cactus bio-filler inside a polyurethane (PUR) matrix bonded to a polyester/cotton carrier (Meyer et al., 2021). Lower farm GWP than leather, but not 100% plastic-free.',
+        gates: 'Strictly restricted to low-flex decorative trim. Excluded from primary seat cushions due to 30,000 flex-cycle surface damage limit (ISO 32100, Meyer et al., 2021).',
+        elv: 'Non-biodegradable due to PUR polymer matrix and bonded textile carrier; currently limited to energy recovery or mechanical downcycling.'
+      }
+    };
+
+    function renderSwatch(id) {
+      currentSwatchId = id;
+      const s = SWATCHES[id];
+      document.querySelectorAll('.sw-btn').forEach(b => {
+        const act = b.id === 'sw-btn-' + id;
+        b.className = act
+          ? 'sw-btn px-3.5 py-2 rounded-xl text-xs font-bold bg-cognac text-white shadow-sm'
+          : 'sw-btn px-3.5 py-2 rounded-xl text-xs font-semibold bg-white border border-warmborder text-espresso hover:bg-stone-100';
+      });
+
+      document.getElementById('dpp-code-badge').textContent = `${id} · EU ELV DPP`;
+      document.getElementById('dpp-title').textContent = s.title;
+      document.getElementById('dpp-buyer-summary').textContent = s.buyer;
+      document.getElementById('dpp-lca-narrative').textContent = s.lca;
+      document.getElementById('dpp-gates-narrative').textContent = s.gates;
+      document.getElementById('dpp-elv-protocol').textContent = s.elv;
+
+      const baseUrl = window.location.href.split('#')[0];
+      const deepUrl = `${baseUrl}#swatch=${id}`;
+      document.getElementById('dpp-url-preview').textContent = deepUrl;
+      document.getElementById('file-proto-note').classList.toggle('hidden', window.location.protocol !== 'file:');
+
+      const qrBox = document.getElementById('dpp-qr-box');
+      qrBox.innerHTML = '';
+      if (typeof QRCode !== 'undefined') {
+        new QRCode(qrBox, { text: deepUrl, width: 156, height: 156, colorDark: '#1E1B18', colorLight: '#ffffff' });
+      }
+    }
+
+    function printQRLabels() {
+      const baseUrl = window.location.href.split('#')[0];
+      const cards = Object.keys(SWATCHES).map(id => `
+        <div class="p-3 border border-dashed border-stone-400 rounded-xl flex items-center gap-3">
+          <div id="pqr-${id}" class="shrink-0"></div>
+          <div class="text-xs">
+            <div class="font-extrabold text-cognac">${id} · SeatMat DSS 3D</div>
+            <div class="font-bold text-espresso">${SWATCHES[id].title}</div>
+            <div class="text-[10px] text-warmgray mt-1">Scan for ISO Specs &amp; ELV Recycling</div>
+          </div>
+        </div>
+      `).join('');
+      openModal('Cut-Out Physical Swatch QR Labels', `
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">${cards}</div>
+        <button onclick="window.print()" class="mt-4 px-4 py-2 rounded-xl bg-espresso text-white text-xs font-bold"><i class="fa-solid fa-print mr-1.5"></i>Print Labels</button>
+      `);
+      setTimeout(() => {
+        Object.keys(SWATCHES).forEach(id => {
+          const el = document.getElementById('pqr-' + id);
+          if (el && typeof QRCode !== 'undefined') new QRCode(el, { text: `${baseUrl}#swatch=${id}`, width: 76, height: 76 });
+        });
+      }, 60);
+    }
+
+    // =========================================================================
+    // 9. TAB 6: RULE-BASED ENGINEERING ADVISOR
+    // =========================================================================
+    function appendAdvisorMsg(role, html) {
+      const log = document.getElementById('advisor-log');
+      const div = document.createElement('div');
+      div.className = role === 'user'
+        ? 'ml-auto max-w-[85%] p-3 rounded-2xl bg-espresso text-white text-xs sm:text-sm'
+        : 'mr-auto max-w-[92%] p-3.5 rounded-2xl bg-ivory border border-warmborder text-xs sm:text-sm text-espresso space-y-1';
+      div.innerHTML = html;
+      log.appendChild(div);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function generateLiveOEMSpec() {
+      const ctrl = getDSSControls();
+      const alloc = parseFloat(document.getElementById('alloc-slider').value).toFixed(2);
+      const lines = ['cushion', 'bolsters', 'headrest', 'rear'].map(z => {
+        const win = computeZoneRanking(z, ctrl)[0];
+        return `<li><strong>${ZONES[z].en}:</strong> ${win.material.name.en} (${win.score.toFixed(1)} pts)</li>`;
+      }).join('');
+      appendAdvisorMsg('bot', `
+        <div class="font-extrabold text-cognac">Live Synthesized OEM Seat Specification</div>
+        <ul class="list-disc pl-4 space-y-1">${lines}</ul>
+        <div class="text-xs text-warmgray pt-1">Active Gates: Modified Tara (${ctrl.tara ? 'ON' : 'OFF'}), Quality Gates (${ctrl.qa ? 'ON' : 'OFF'}), 30k Flex Gate (${ctrl.flex ? 'ON' : 'OFF'}), Hide Allocation (${alloc}% vs. 1.82% Brugnoli baseline).</div>
+      `);
+    }
+
+    function submitAdvisorInput() {
+      const inp = document.getElementById('advisor-input');
+      const q = inp.value.trim();
+      if (!q) return;
+      inp.value = '';
+      askAdvisor(q);
+    }
+
+    function askAdvisor(q) {
+      appendAdvisorMsg('user', q);
+      const ql = q.toLowerCase();
+      let ans = '';
+      if (ql.includes('lca') || ql.includes('alloc') || ql.includes('co2') || ql.includes('karbon')) {
+        ans = '<strong>LCA &amp; Allocation (Brugnoli et al., 2025):</strong> Under the revised 230-study baseline (<strong>1.82% economic allocation</strong>, 8.46% mass vs. 3.50% EU PEFCR default), cow leather totals 22.0 kg CO₂e/kg with ~68.4% (15.03 kg) from upstream cattle farming before tanning starts. By contrast, BMW Group (2022) reports ~85% lower CO₂e for a vegan steering-wheel surface only.';
+      } else if (ql.includes('tara') || ql.includes('cod') || ql.includes('koİ') || ql.includes('wastewater')) {
+        ans = '<strong>Modified Tara Tanning (Ollé et al., 2016):</strong> Compared directly against conventional glutaraldehyde (wet-white) pre-tanning, plant-derived Modified Tara (40–50 µm) cuts pre-tanning wastewater COD by 21.5% (32,550 → 25,560 mg O₂/L), retanning COD by 15.0% (35,120 → 29,852 mg O₂/L), and suspended solids by 12–15% while passing all Table VIII OEM automotive physical specs (259.9 N tensile, 107.1 N/mm tear).';
+      } else if (ql.includes('desserto') || ql.includes('30') || ql.includes('flex') || ql.includes('cactus')) {
+        ans = '<strong>30,000 Flex-Cycle Safety Gate (Meyer et al., 2021):</strong> In ISO 32100 flexing tests, Desserto recorded surface damage (grade ≥2) at 30,000 cycles, whereas genuine leather and engineered PU textile exceeded 200,000 cycles. SeatMat DSS 3D therefore restricts Desserto to low-flex decorative trims.';
+      } else if (ql.includes('sousa') || ql.includes('recycl') || ql.includes('elv') || ql.includes('cutinase')) {
+        ans = '<strong>ELV Recycling Protocol (Sousa et al., 2026):</strong> Replacing PU foam with recycled polyester (rPES) Multiknit enables two-stage recovery: (1) Acetone detaches the rPES Multiknit, and (2) Cutinase SJ30 enzyme cleanly separates the Decorative PU coating from the rPES knit fabric with preserved properties.';
+      } else if (ql.includes('liu') || ql.includes('chrom')) {
+        ans = '<strong>Chromium Chemical Hotspot (Liu et al., 2025):</strong> Basic Chromium Sulfate accounts for 89.9% of <em>tanning-step chemical CO₂e only</em> (excluding upstream cattle farming; automotive leather PCF = 0.959 kg CO₂e/ft²: 0.667 chemicals + 0.269 energy).';
+      } else if (ql.includes('hydrolysis') || ql.includes('crock') || ql.includes('peel')) {
+        ans = '<strong>PU Hydrolysis &amp; Crocking (Rodríguez Salinas &amp; Ferrazza, 2024; ACT):</strong> Cabin heat and humidity degrade polyurethane polymer chains, causing cracking, peeling, and white blooming. Mandatory ACT heat-humidity hydrolysis and wet/dry crocking tests are required before OEM approval.';
+      } else if (ql.includes('kes') || ql.includes('comfort') || ql.includes('roh') || ql.includes('faye')) {
+        ans = '<strong>Tactile Comfort (Roh et al., 2013; Faye et al., 2006):</strong> Tactile preference follows <code>Y = 6.849 − 0.621·SMD − 0.082·G</code>. Lower surface roughness (SMD) and shear rigidity (G) place materials in Cluster I–II (Soft/Velvety), which consumers consistently prefer.';
+      } else {
+        ans = 'I am a deterministic rule-based advisor indexed on 13 Web of Science &amp; OEM sources. Try asking about <strong>LCA allocation</strong>, <strong>Modified Tara COD</strong>, <strong>Desserto 30k flex</strong>, <strong>Sousa 2026 recycling</strong>, <strong>Liu 2025 chromium</strong>, <strong>PU hydrolysis</strong>, or <strong>KES-FB comfort</strong>.';
+      }
+      appendAdvisorMsg('bot', ans);
+    }
+
+    // =========================================================================
+    // 10. TAB 7: 3D EXPLODED MICRO-STRUCTURE & MYTH-BUSTER FLIP CARDS
+    // =========================================================================
+    let microScene, microCamera, microRenderer, microControls, microGroup, microMeshes = [];
+
+    const MICRO_SPECS = {
+      leather: {
+        title: 'Genuine Full-Grain Leather',
+        badge: 'Genuine Leather — 1 Integrated 3D Collagen Matrix',
+        wvp: '4.6 mg/cm²·h (High)', elv: 'Biodegradable (Tara)',
+        layers: [
+          { name: 'Grain Membrane & Pore Channels', color: '#7A3510', h: 0.14, desc: 'Natural breathable surface with microscopic hair pores; no plastic barrier.' },
+          { name: 'Papillary Layer (Fine Collagen)', color: '#9C4A1A', h: 0.34, desc: 'Dense, fine interwoven collagen fibrils giving smooth feel and flex resilience.' },
+          { name: 'Reticular Layer (3D Fiber Bundles)', color: '#B86B3A', h: 0.52, desc: 'Thick 3D load-bearing collagen bundles delivering 82.9 N/mm tear strength.' }
+        ]
+      },
+      pu: {
+        title: 'PU Synthetic Leather (4-Layer Sandwich)',
+        badge: 'PU Synthetic — 4 Distinct Polymer & Textile Layers',
+        wvp: '0.6–1.1 mg/cm²·h (Low)', elv: 'Hard to Separate',
+        layers: [
+          { name: '1. Embossed PU Topcoat', color: '#1E293B', h: 0.10, desc: 'Thin embossed plastic film imitating leather grain; blocks water vapor.' },
+          { name: '2. Compact Polyurethane Film', color: '#2E5266', h: 0.22, desc: 'Dense fossil-based PU skin vulnerable to hydrolysis if unstabilized.' },
+          { name: '3. Foamed PU Middle Layer', color: '#64748B', h: 0.36, desc: 'Cellular PU foam adjusting cushion softness.' },
+          { name: '4. Knitted/Woven Polyester Backing', color: '#CBD5E1', h: 0.28, desc: 'Carries tensile load (up to 15.5 N/mm², Sudha 2009); glued to PU.' }
+        ]
+      },
+      biopu: {
+        title: 'Cactus / Apple Bio-PU (Desserto / AppleSkin)',
+        badge: 'Bio-PU — Plant Filler Inside Polyurethane Matrix',
+        wvp: '0.9 mg/cm²·h (Low)', elv: 'Non-Biodegradable (PUR)',
+        layers: [
+          { name: '1. Embossed PUR Topcoat', color: '#3F6212', h: 0.14, desc: 'Synthetic polyurethane surface film (FTIR verified, Meyer et al., 2021).' },
+          { name: '2. Bio-Filler + PU Foam Bulk', color: '#A16207', h: 0.44, desc: 'Organic particles suspended in PU foam; fails at 30,000 flex cycles.' },
+          { name: '3. Polyester / Cotton Carrier', color: '#D6D3D1', h: 0.28, desc: 'Textile backing providing structural cohesion.' }
+        ]
+      },
+      pinatex: {
+        title: 'Piñatex (Non-Woven Pineapple Leaf Fiber)',
+        badge: 'Piñatex — Non-Woven Fiber Mat + Polymer Coating',
+        wvp: '3.1 mg/cm²·h (Moderate)', elv: 'Partial (PUR Topcoat)',
+        layers: [
+          { name: '1. Thin Acrylic / PUR Topcoat', color: '#334155', h: 0.12, desc: 'Protective polymer finish shielding cellulose fibers from moisture.' },
+          { name: '2. Non-Woven Pineapple Leaf Fiber Mat', color: '#D97706', h: 0.68, desc: 'Compressed leaf fibers; breathable but lower tear strength for OEM seats.' }
+        ]
+      }
+    };
+
+    function initMicro3D() {
+      const container = document.getElementById('micro-3d-container');
+      if (!container || typeof THREE === 'undefined') return;
+      microScene = new THREE.Scene();
+      microCamera = new THREE.PerspectiveCamera(36, (container.clientWidth || 500) / 390, 0.1, 100);
+      microCamera.position.set(2.9, 2.0, 3.2);
+
+      microRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+      microRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+      microRenderer.setSize(container.clientWidth || 500, 390);
+      container.innerHTML = '';
+      container.appendChild(microRenderer.domElement);
+
+      microControls = new THREE.OrbitControls(microCamera, microRenderer.domElement);
+      microControls.enableDamping = true;
+      microControls.autoRotate = true;
+      microControls.autoRotateSpeed = 1.0;
+
+      microScene.add(new THREE.HemisphereLight(0xfffdf8, 0xd4cdc2, 0.85));
+      const dl = new THREE.DirectionalLight(0xffffff, 0.9); dl.position.set(4, 6, 4);
+      microScene.add(dl);
+
+      microGroup = new THREE.Group();
+      microScene.add(microGroup);
+      buildMicroMeshes('leather');
+      animateMicro();
+    }
+
+    function buildMicroMeshes(key) {
+      if (!microGroup) return;
+      while (microGroup.children.length > 0) microGroup.remove(microGroup.children[0]);
+      microMeshes = [];
+      const spec = MICRO_SPECS[key];
+      const totalH = spec.layers.reduce((a, l) => a + l.h, 0);
+      let cursorY = totalH / 2;
+
+      spec.layers.forEach((l, idx) => {
+        const geo = makeBevelExtrude(createRoundedRectShape(1.9, 1.4, 0.08), l.h, 0.025, 0.025);
+        geo.rotateX(Math.PI / 2);
+        const mat = new THREE.MeshStandardMaterial({ color: l.color, roughness: idx === 0 ? 0.38 : 0.65, bumpMap: _baseGrainTex, bumpScale: 0.01 });
+        const mesh = new THREE.Mesh(geo, mat);
+        const baseY = cursorY - l.h / 2;
+        cursorY -= l.h;
+        mesh.position.y = baseY;
+        mesh.userData = { baseY, idx, total: spec.layers.length };
+        microGroup.add(mesh);
+        microMeshes.push(mesh);
+      });
+      updateExplodeAmount();
+    }
+
+    function selectMicroMaterial(key) {
+      currentMicroMat = key;
+      document.querySelectorAll('.mmat-btn').forEach(b => {
+        const act = b.id === 'mmat-btn-' + key;
+        b.className = act
+          ? 'mmat-btn px-3 py-2 rounded-xl text-xs font-bold bg-cognac text-white shadow-sm'
+          : 'mmat-btn px-3 py-2 rounded-xl text-xs font-semibold bg-ivory border border-warmborder text-espresso';
+      });
+      buildMicroMeshes(key);
+      renderMicroBreakdown();
+    }
+
+    function updateExplodeAmount() {
+      const pct = parseFloat(document.getElementById('explode-slider').value);
+      document.getElementById('explode-val').textContent = Math.round(pct) + '%';
+      const spread = (pct / 100) * 0.55;
+      microMeshes.forEach(m => {
+        const offset = (m.userData.total - 1) / 2 - m.userData.idx;
+        m.position.y = m.userData.baseY + offset * spread;
+      });
+    }
+
+    function toggleAutoExplode() {
+      autoExplode = !autoExplode;
+      document.getElementById('btn-auto-explode').className = autoExplode
+        ? 'px-3 py-1 rounded-lg bg-cognac text-white text-xs font-bold'
+        : 'px-3 py-1 rounded-lg bg-espresso text-white text-xs font-semibold';
+    }
+
+    let _expPhase = 0;
+    function animateMicro() {
+      requestAnimationFrame(animateMicro);
+      if (autoExplode) {
+        _expPhase += 0.03;
+        document.getElementById('explode-slider').value = Math.round(((Math.sin(_expPhase) + 1) / 2) * 100);
+        updateExplodeAmount();
+      }
+      if (microControls) microControls.update();
+      if (microRenderer && microScene && microCamera) microRenderer.render(microScene, microCamera);
+    }
+
+    function handleMicroResize() {
+      const c = document.getElementById('micro-3d-container');
+      if (!c || !microRenderer || !microCamera || c.clientWidth === 0) return;
+      microCamera.aspect = c.clientWidth / 390;
+      microCamera.updateProjectionMatrix();
+      microRenderer.setSize(c.clientWidth, 390);
+    }
+
+    function renderMicroBreakdown() {
+      const s = MICRO_SPECS[currentMicroMat];
+      document.getElementById('micro-active-label').textContent = s.badge;
+      document.getElementById('micro-card-title').textContent = s.title;
+      document.getElementById('micro-wvp-val').textContent = s.wvp;
+      document.getElementById('micro-elv-val').textContent = s.elv;
+      document.getElementById('micro-layers-list').innerHTML = s.layers.map(l => `
+        <div class="p-3 rounded-xl bg-white border border-warmborder flex items-start gap-2.5">
+          <span class="w-3.5 h-3.5 rounded-full mt-0.5 shrink-0 border border-black/15" style="background:${l.color}"></span>
+          <div><div class="text-xs font-bold text-espresso">${l.name}</div><div class="text-xs text-warmgray mt-0.5">${l.desc}</div></div>
+        </div>
+      `).join('');
+    }
+
+    const MYTHS = [
+      { q: 'Is vegan leather 100% plastic-free?', v: 'MYTH', a: 'Commercial cactus/apple leathers (Desserto, AppleSkin) are FTIR-verified polyurethane (PUR) coated fabrics with organic fillers—not pure plant sheets.', ref: 'Meyer et al. (2021)' },
+      { q: 'Does genuine leather make you sweat more?', v: 'MYTH', a: 'Genuine leather has 4–7× higher water vapor permeability (4.6 vs. 0.6–1.1 mg/cm²·h) thanks to open collagen pores, keeping drivers drier.', ref: 'Meyer et al. (2021)' },
+      { q: 'Are cows slaughtered specifically for car seats?', v: 'NUANCED', a: 'Hides are an economic co-product of meat/dairy—yet even at Brugnoli (2025)\'s 1.82% baseline (vs. 3.50% PEFCR), upstream farming still drives ~68.4% of leather\'s GWP.', ref: 'Brugnoli et al. (2025)' },
+      { q: 'Why do synthetic seats peel after 3–5 years?', v: 'SCIENCE', a: 'Heat and humidity trigger PU hydrolysis (breaking polymer bonds into micro-crazing/peeling), while bio-PU can fail at 30,000 flex cycles.', ref: 'Rodríguez Salinas (2024)' },
+      { q: 'Is vegan leather always lower environmental impact?', v: 'NUANCED', a: 'Lower upstream CO₂e is real, but shorter service life, microplastic shedding, and non-separable layers can offset lifetime sustainability.', ref: 'Tewari et al. (2024)' },
+      { q: 'Can multi-layer synthetic seats be easily recycled?', v: 'MYTH', a: 'Glued PU + textile stacks normally go to landfill. True circularity requires rPES Multiknit + Acetone & Cutinase SJ30 enzymatic separation.', ref: 'Sousa et al. (2026)' }
+    ];
+
+    function renderMythCards() {
+      document.getElementById('myth-cards-grid').innerHTML = MYTHS.map((m, i) => `
+        <div class="flip-card cursor-pointer focus:outline-none focus:ring-2 focus:ring-cognac rounded-2xl" tabindex="0" role="button" aria-pressed="false"
+             onclick="this.classList.toggle('is-flipped'); this.setAttribute('aria-pressed', this.classList.contains('is-flipped'));"
+             onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault(); this.click();}">
+          <div class="flip-card-inner">
+            <div class="flip-card-face bg-ivory border border-warmborder p-5 flex flex-col justify-between shadow-sm hover:border-cognac transition">
+              <div class="flex justify-between items-center"><span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-100 text-cognac">#${i + 1}</span><span class="text-xs text-warmgray"><i class="fa-solid fa-rotate mr-1"></i>Flip</span></div>
+              <h3 class="font-bold text-base text-espresso leading-snug">${m.q}</h3>
+              <div class="text-xs text-steel font-semibold">Click to reveal Web of Science evidence →</div>
+            </div>
+            <div class="flip-card-face flip-card-back bg-espresso text-white p-5 flex flex-col justify-between shadow-md border border-stone-700">
+              <div class="flex justify-between items-center"><span class="text-xs font-extrabold px-2.5 py-0.5 rounded-full bg-amber-500/20 text-amber-300">${m.v}</span><span class="text-[11px] text-stone-400 font-mono">${m.ref}</span></div>
+              <p class="text-xs sm:text-sm text-stone-100 leading-relaxed">${m.a}</p>
+              <div class="text-[11px] text-amber-400 font-semibold">← Click to flip back</div>
+            </div>
+          </div>
+        </div>
+      `).join('');
+    }
+
+    // =========================================================================
+    // 11. TAB 8: REFERENCES & MODALS
+    // =========================================================================
+    const REFERENCES = [
+      { id: 1, apa: 'Brugnoli, F., et al. (2025). A global study on the Life Cycle Assessment (LCA) of the modern cow leather industry. Discover Sustainability, 6, 80.', doi: 'https://doi.org/10.1007/s43621-025-00798-6', note: 'Revised 1.82% economic baseline (22.0 kg CO₂e/kg; ~68.4% farm) vs. 3.50% EU PEFCR; Scenarios A1/A2/B/C.' },
+      { id: 2, apa: 'Ollé, L., Bacardit, A., et al. (2016). Low Carbon Products to Design Innovative Leather Processes. Part IV: Manufacture of Automotive Leather Using Tara. JALCA, 111, 185–191.', doi: '', note: 'Modified Tara (40–50 µm) vs. glutaraldehyde wet-white: −21.5% / −15.0% COD, −12–15% SS, passes Table VIII OEM specs.' },
+      { id: 3, apa: 'Meyer, M., Dietrich, S., Schulz, H., & Mondschein, A. (2021). Technical performance of leather, artificial leather and alternatives. Coatings, 11(2), 226.', doi: 'https://doi.org/10.3390/coatings11020226', note: 'ISO 3376, 3377-1, 14268 WVP, and 30,000 flex-cycle limit for Desserto.' },
+      { id: 4, apa: 'Sudha, T. B., et al. (2009). Comfort, chemical, mechanical, and structural properties of natural and synthetic leathers. J. Appl. Polym. Sci., 114, 1761–1767.', doi: 'https://doi.org/10.1002/app.30589', note: 'Knitted polyester backing PU reaches 15.5 N/mm² parallel tensile strength.' },
+      { id: 5, apa: 'Rahimi, S., & Ahmadi, M. S. (2020). Mechanical properties of synthetic leather with different textile backings. Indian J. Fibre Text. Res., 45, 312–318.', doi: '', note: 'Woven backing maximizes tensile/burst; nonwoven maximizes tear resistance.' },
+      { id: 6, apa: 'Rodríguez Salinas, E., & Ferrazza, L. (2024). Characterisation of historical TPU shoe coatings and deterioration. Conservar Património.', doi: 'https://doi.org/10.14568/cp34780', note: 'Documents PU/TPU hydrolysis cracking, peeling, and white blooming.' },
+      { id: 7, apa: 'Sousa, M. J., et al. (2026). Enhancing sustainability in the automotive industry through recycling of PU-coated fabrics. Polymer Degradation and Stability.', doi: 'https://doi.org/10.1016/j.polymdegradstab.2026.112291', note: 'rPES Multiknit + Acetone & Cutinase SJ30 enzymatic separation protocol.' },
+      { id: 8, apa: 'Liu, et al. (2025). Modular life cycle assessment and carbon footprint of cow leather products. ACS Sustainable Chemistry & Engineering.', doi: 'https://doi.org/10.1021/acssuschemeng.5c09148', note: 'Basic Chromium Sulfate = 89.9% of tanning-step chemical CO₂e only; automotive PCF 0.959 kg CO₂e/ft² (excludes farm).' },
+      { id: 9, apa: 'Tewari, S., et al. (2024). Vegan leather: a sustainable reality or a marketing gimmick? Environ. Sci. Pollut. Res.', doi: 'https://doi.org/10.1007/s11356-023-31491-8', note: 'Evaluates polymer content and lifecycle trade-offs of vegan alternatives.' },
+      { id: 10, apa: 'Roh, E. K., et al. (2013). Subjective hand and preference of artificial suede/leather using KES-FB and Ward clustering.', doi: '', note: 'Tactile preference regression Y = 6.849 − 0.621·SMD − 0.082·G and Clusters I–III.' },
+      { id: 11, apa: 'Faye, P., et al. (2006). An alternative to external preference mapping based on consumer perceptive mapping. Food Quality and Preference.', doi: '', note: '2D sensory perceptual map axes for automotive leather evaluation.' },
+      { id: 12, apa: 'BMW Group (7 September 2022). On the market from 2023: BMW and MINI models with vegan interiors. Media Information, p. 2.', doi: '', note: 'Manufacturer-reported ~85% CO₂e reduction on vegan steering-wheel surface.' },
+      { id: 13, apa: 'Association for Contract Textiles (ACT). Voluntary Performance Guidelines for Coated Fabrics: Hydrolysis & Wet/Dry Crocking.', doi: '', note: 'Industry test protocols for coated upholstery durability.' }
+    ];
+
+    function renderReferences() {
+      const q = (document.getElementById('ref-search')?.value || '').toLowerCase();
+      const filtered = REFERENCES.filter(r => r.apa.toLowerCase().includes(q) || r.note.toLowerCase().includes(q));
+      document.getElementById('refs-list').innerHTML = filtered.map(r => `
+        <div class="p-3.5 rounded-xl bg-ivory border border-warmborder text-xs space-y-1">
+          <div class="font-bold text-espresso">[${r.id}] ${r.apa}</div>
+          <div class="text-warmgray">${r.note}</div>
+          ${r.doi ? `<a href="${r.doi}" target="_blank" rel="noopener noreferrer" class="text-steel hover:text-cognac underline font-semibold inline-block">${r.doi}</a>` : ''}
+        </div>
+      `).join('');
+    }
+
+    function openModal(title, html) {
+      document.getElementById('modal-title').textContent = title;
+      document.getElementById('modal-body').innerHTML = html;
+      document.getElementById('app-modal').classList.remove('hidden');
+    }
+    function closeModal() {
+      document.getElementById('app-modal').classList.add('hidden');
+    }
+    function openMethodologyModal() {
+      openModal('Methodology, Assumptions & Prototype Scope', `
+        <p><strong>1. MCDA Decision Model &amp; Zone-Fit Bonuses (Tab 1):</strong> Each material is scored on a 0–100 scale across Comfort (ISO 14268 WVP), Mechanical Durability (ISO 3376/3377), Low CO₂e, and Recyclability. Zone multipliers weight each criterion by seat zone, with process &amp; zone-fit bonuses documented transparently. All scores are reported uncapped to 1 decimal place.</p>
+        <p><strong>2. LCA Allocation &amp; Boundaries (Tab 2):</strong> Uses Brugnoli et al. (2025)'s revised <strong>1.82% economic allocation</strong> baseline (22.0 kg CO₂e/kg; 15.03 kg upstream ≈ 68.4%) vs. 3.50% EU PEFCR default, with Scenarios A1/A2/B/C. Ollé et al. (2016) compares Modified Tara against <strong>conventional glutaraldehyde (wet-white)</strong>. Liu et al. (2025)'s 89.9% chromium share applies strictly to <strong>tanning-step chemical CO₂e</strong> (excluding upstream farming).</p>
+        <p><strong>3. Honest Concept Demos (Tabs 3 &amp; 6):</strong> Tab 3 uses deterministic client-side HTML5 Canvas <code>ImageData</code> pixel thresholds (zero external AI or fake confidence percentages). Tab 6 is a deterministic rule-based knowledge engine grounded strictly in the 13 indexed sources.</p>
+      `);
+    }
+    function openReferencesModal() {
+      const html = REFERENCES.map(r => `
+        <div class="p-3 rounded-xl bg-ivory border border-warmborder text-xs space-y-1">
+          <div class="font-bold text-espresso">[${r.id}] ${r.apa}</div>
+          <div class="text-warmgray">${r.note}</div>
+          ${r.doi ? `<a href="${r.doi}" target="_blank" rel="noopener noreferrer" class="text-steel underline">${r.doi}</a>` : ''}
+        </div>
+      `).join('');
+      openModal('Primary Web of Science & OEM References (13)', `<div class="space-y-2">${html}</div>`);
+    }
+
+    // =========================================================================
+    // 12. INITIALIZATION & DEEP-LINK SUPPORT
+    // =========================================================================
+    window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeModal(); });
+    window.addEventListener('resize', () => { handleSeatResize(); handleMicroResize(); });
+
+    window.onload = function () {
+      applyTranslations();
+      setAudienceMode('buyer');
+      initThreeSeat();
+      initMicro3D();
+      updateDSS();
+      updateAgingSim();
+      updateLCACharts();
+      setTaraMode('tara');
+      loadSeededDemo('hydrolysis');
+      updateComfortModel();
+      renderSwatch('SW-01');
+      renderMicroBreakdown();
+      renderMythCards();
+      renderReferences();
+      appendAdvisorMsg('bot', '<strong>SeatMat Rule-Based Advisor ready.</strong> Click <em>Generate Live OEM Specification</em> or ask any question about LCA allocation (1.82% vs 3.50%), Modified Tara COD, Desserto 30k flex gate, PU hydrolysis, or Sousa (2026) recycling.');
+
+      // Support QR Deep Links (#swatch=SW-0X)
+      const hash = window.location.hash;
+      if (hash && hash.startsWith('#swatch=')) {
+        const sw = hash.replace('#swatch=', '').trim();
+        if (SWATCHES[sw]) {
+          switchTab('dpp');
+          renderSwatch(sw);
+        }
+      }
+    };
+  </script>
+</body>
+</html>
